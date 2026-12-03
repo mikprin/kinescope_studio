@@ -1,0 +1,12 @@
+# 3:55 [ИНФОГРАФИКА] Таблица, модель класса 14B.
+template: table
+ref: "FIG.04 · OFFLOAD"
+title: "Модель 14B: часть ушла в оперативку"
+columns: ["В оперативке", "Скорость, ток/с"]
+rows:
+  - ["0%",  "~50"]
+  - ["25%", "~15"]
+  - ["50%", "~9"]
+bar: 1
+highlight: 1
+source: "замер: ollama run … --verbose, RTX 4070 Ti Super"

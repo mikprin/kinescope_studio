@@ -1,0 +1,9 @@
+# 7:50 [ИНФОГРАФИКА] [ДВИЖОК] Три ступени-лесенки.
+template: tiers
+ref: "FIG.08"
+title: "Что собирать в 2027"
+tiers:
+  - {icon: gpu,    value: "12–16 ГБ", title: "Карта уже есть", text: "ничего не покупать: Ollama и модель 9–14B"}
+  - {icon: gpu,    value: "24–32 ГБ", title: "Модели 27–35B", text: "одна большая карта или две поменьше"}
+  - {icon: memory, value: "64+ ГБ",   title: "Модели 70B+",  text: "общая память: Mac или Strix Halo"}
+highlight: 1

@@ -1,0 +1,15 @@
+# 5:30 [ИНФОГРАФИКА] Карточки моделей.
+template: cards
+ref: "FIG.06 · 16 ГБ VRAM"
+title: "Две модели на одной карте"
+cards:
+  - tag: Повседневная
+    name: "Qwen 3.5 · 9B"
+    rows: [["Квант", "Q8_0"], ["Вес", "8,9 ГБ"], ["Где", "100% GPU"]]
+    metric: {value: "40–50", unit: "ток/с"}
+  - tag: Тяжёлая
+    tone: dim
+    name: "Qwen 3.8 · 27B"
+    rows: [["Квант", "Q4_K_M"], ["Вес", "15,3 ГБ"], ["Где", "~25% в CPU"]]
+    metric: {value: "8–12", unit: "ток/с", note: "вчетверо медленнее"}
+source: "local_llm_workspace/docs/models.md"

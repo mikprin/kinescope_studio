@@ -1,0 +1,87 @@
+/* Вёрстка кадра и общих элементов. Цвета и размеры — только через tokens.css. */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: transparent; width: 1920px; height: 1080px; overflow: hidden; }
+body.dev { background: #111; height: auto; overflow: auto; }
+
+#stage {
+  position: relative; width: 1920px; height: 1080px; overflow: hidden;
+  font-family: var(--sans); color: var(--ink);
+  font-feature-settings: "tnum" 1, "lnum" 1;
+  -webkit-font-smoothing: antialiased;
+}
+#stage[data-bg="plate"] { background: var(--bg); }
+
+.layer { position: absolute; inset: 0; width: 1920px; height: 1080px; pointer-events: none; overflow: visible; }
+.layer.over { z-index: 3; }
+.content {
+  position: absolute; z-index: 2;
+  top: var(--safe-y); bottom: var(--safe-y); left: var(--safe-x); right: var(--safe-x);
+  display: flex; flex-direction: column;
+}
+/* карточка поверх «говорящей головы»: занимает половину кадра */
+.content.region-left  { right: 50%; padding-right: 40px; }
+.content.region-right { left: 50%; padding-left: 40px; }
+
+/* ---------- типографика ---------- */
+.hdr { margin-bottom: 56px; }
+.ref, .label, .src span, .kicker {
+  font-family: var(--mono); font-weight: 500; font-size: 24px;
+  letter-spacing: .14em; text-transform: uppercase; color: var(--trace);
+}
+.ref { margin-bottom: 14px; }
+h1 {
+  font-weight: 700; font-size: 68px; line-height: 1.05; letter-spacing: .01em;
+  text-transform: uppercase;
+}
+.sub { margin-top: 16px; font-size: 34px; font-weight: 500; color: var(--ink-2); max-width: 1300px; line-height: 1.3; }
+em { font-style: normal; color: var(--accent); }
+code { font-family: var(--mono); font-weight: 600; font-size: .9em; letter-spacing: 0; }
+.ghost { visibility: hidden; }
+.num { font-family: var(--mono); font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
+.unit { font-family: var(--mono); font-weight: 500; color: var(--ink-2); letter-spacing: .04em; }
+
+.src {
+  position: absolute; z-index: 2; left: var(--safe-x); bottom: 40px;
+  font-family: var(--mono); font-size: 20px; color: var(--trace); letter-spacing: .02em;
+}
+.src span { font-size: 18px; color: var(--trace-dim); margin-right: 10px; }
+#stage[data-bg="none"] .src { display: none; }
+
+/* ---------- SVG: шелкография ---------- */
+.tr { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.tr-main   { stroke: var(--ink);       stroke-width: var(--stroke); }
+.tr-dim    { stroke: var(--trace);     stroke-width: var(--stroke-2); }
+.tr-faint  { stroke: var(--trace-dim); stroke-width: var(--stroke-2); }
+.tr-accent { stroke: var(--accent);    stroke-width: var(--stroke); }
+.tr-alert  { stroke: var(--alert);     stroke-width: var(--stroke); }
+.tr-cut    { stroke: var(--trace-dim); stroke-width: var(--stroke-2); stroke-dasharray: 2 14; }
+
+.pad { stroke-width: 5px; fill: var(--bg); }
+#stage[data-bg="none"] .pad { fill: var(--bg-deep); }
+.pad-main   { stroke: var(--ink); }
+.pad-dim    { stroke: var(--trace); stroke-width: 3.5px; }
+.pad-accent { stroke: var(--accent); }
+.pad-alert  { stroke: var(--alert); }
+.pad.hot    { fill: var(--accent); }
+
+.pins line { stroke: var(--ink); stroke-width: var(--stroke); stroke-linecap: round; }
+.pins.dim line { stroke: var(--trace); stroke-width: 4px; }
+
+.dim line, .dim-tick { stroke: var(--trace); stroke-width: 2px; fill: none; }
+.dim-line { stroke: var(--accent); stroke-width: 3px; fill: none; }
+.dim .dim-tick { stroke: var(--accent); stroke-width: 3px; }
+
+.perf-dot { fill: #fff; opacity: .045; }
+
+.icon { overflow: visible; }
+.icon * { fill: none; stroke: var(--ink); stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
+.icon .a { stroke: var(--accent); }
+.icon .d { stroke: var(--trace); }
+
+/* подложка-«плата» для блоков поверх видео */
+.board {
+  position: relative; border: var(--stroke) solid var(--ink); border-radius: var(--radius);
+  background: var(--plate);
+}
+#stage[data-bg="plate"] .board { background: transparent; }

@@ -1,0 +1,50 @@
+# --- Секреты: см. docs/standards/SECRETS.md ---
+# Каталог secrets/ игнорируется целиком, в git остаётся только README.
+/secrets/*
+!/secrets/README.md
+.env
+.env.*
+!.env.example
+*client_secret*.json
+*token*.json
+*.pem
+*.key
+
+# --- Данные эпизодов живут вне репозитория (KSTUDIO_DATA), см. docs/standards/EPISODE_DATA.md ---
+/episodes/
+/library/
+/kstudio_data/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# --- Blender ---
+*.blend1
+*.blend2
+
+# --- OS / IDE ---
+.DS_Store
+.idea/
+
+# --- Claude Code: подключение скиллов локальное, источник — skills/ (scripts/skills.sh link) ---
+/.claude/skills/
+/.claude/skills.disabled
+
+# --- Рендеры инфографики (пересобираются из YAML) ---
+_render/
+
+
+# Video and audio renders
+**/*.mp4
+**/*.wav
+**/*.mov
+
+**/*.prompter.html
+# --- Скачанные бинарники (scripts/install_deepfilter.sh) ---
+/tools/bin/

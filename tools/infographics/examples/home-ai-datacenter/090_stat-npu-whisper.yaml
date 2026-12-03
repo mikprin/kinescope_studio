@@ -1,0 +1,8 @@
+# 7:15 [ЦИФРА] На экране: «950 с аудио → 141 с».
+template: stat
+ref: "FIG.07 · WHISPER НА NPU"
+title: "16 минут речи в текст"
+from: {value: 950, unit: с, label: "аудио"}
+to:   {value: 141, unit: с, label: "расшифровка на NPU, без интернета"}
+factor_label: "быстрее реального времени"
+source: "Framework 13 · Ryzen AI 7 350 · whisper-v3-turbo-FLM"

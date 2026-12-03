@@ -1,0 +1,11 @@
+# 3:30 [ЦИФРА] [ИНФОГРАФИКА] Две полосы разной ширины.
+template: bars
+ref: "FIG.03 · ПРОПУСКНАЯ СПОСОБНОСТЬ"
+title: "Как быстро читается память"
+unit: ГБ/с
+items:
+  - {label: Видеопамять, note: "RTX 4070 Ti Super · GDDR6X", value: "~670"}
+  - {label: Оперативка,  note: "DDR4-3200 · 2 канала",       value: "~50"}
+ratio: true
+ratio_note: "разница"
+source: "local_llm_workspace/docs/models.md"

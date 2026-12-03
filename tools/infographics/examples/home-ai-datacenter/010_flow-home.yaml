@@ -1,0 +1,20 @@
+# 0:45 [ДВИЖОК] Схема: телефон, ноутбук и IDE → домашний компьютер → «модель на диске». Облако перечёркнуто.
+template: flow
+ref: "FIG.01 · СХЕМА"
+title: "Модель живёт **у вас дома**"
+cols: 5
+rows: 3
+nodes:
+  - {id: phone,  icon: phone,  label: Телефон,  col: 0, row: 0}
+  - {id: laptop, icon: laptop, label: Ноутбук,  col: 0, row: 1}
+  - {id: ide,    icon: code,   label: IDE,      col: 0, row: 2}
+  - {id: home,   icon: server, label: Домашний ПК, sub: "OPENAI API · :11434", col: 2, row: 1, kind: accent, size: 150}
+  - {id: disk,   icon: disk,   label: Модель на диске, sub: "GGUF · 9 ГБ", col: 4, row: 1}
+  - {id: cloud,  icon: cloud,  label: Облако,   col: 4, row: 0, kind: cut}
+edges:
+  - {from: phone,  to: home}
+  - {from: laptop, to: home}
+  - {from: ide,    to: home}
+  - {from: home,   to: disk, kind: accent}
+  - {from: home,   to: cloud, kind: cut}
+source: "local_llm_workspace · ollama-stack"

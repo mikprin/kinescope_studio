@@ -1,0 +1,6 @@
+url: https://github.com/dgalarza/agent-skills
+path: plugins/youtube-strategy/skills/youtube-strategy
+ref: 9cc49fd6e2fa854d0c98f5c49a262a616f16b842 (parent of c1b5b7b "Remove youtube-strategy plugin", 2026-01-30)
+commit: 9cc49fd6e2fa854d0c98f5c49a262a616f16b842
+imported: 2026-12-02T18:55:42Z
+note: upstream removed this skill; imported from last commit where it existed

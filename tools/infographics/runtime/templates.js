@@ -523,4 +523,179 @@
     S.type(term, .5);
     S.rise(text, .75, { dy: 10 });
   });
+
+  // ======================================================================
+  // terminal — окно терминала: команда печатается, флаги подсвечиваются с подписью
+  // ======================================================================
+  R("terminal", (spec) => {
+    let t = S.header(spec, 0);
+    const win = S.el("div", { class: "term" }, S.content);
+    const bar = S.el("div", { class: "term-bar" }, win);
+    for (let i = 0; i < 3; i++) S.el("i", {}, bar);
+    S.el("span", { class: "term-name" }, bar, S.md(spec.window || "terminal"));
+    const body = S.el("div", { class: "term-body" }, win);
+    const hls = [...(spec.highlight || [])].map(h => (typeof h === "string" ? { text: h } : h));
+    const spans = hls.map(() => []);
+    let cur = t + .3;
+    const cps = spec.cps ?? 45;
+    (spec.lines || []).forEach((ln, i) => {
+      const o = typeof ln === "string" ? { cmd: ln } : ln;
+      const row = S.el("div", { class: "term-line" + (o.out != null ? " term-out" : "") + (o.tone ? " tone-" + o.tone : "") }, body);
+      const start = S.cue(spec, i, cur);
+      if (o.out != null) {
+        row.innerHTML = S.md(o.out);
+        S.fade(row, start, { dur: .25 });
+        cur = start + .4;
+        return;
+      }
+      if (!o.cont) S.el("span", { class: "term-ps" }, row, S.md(o.prompt ?? spec.prompt ?? "$"));
+      const text = o.cmd;
+      const mark = new Array(text.length).fill(-1);
+      hls.forEach((h, k) => {
+        let from = 0, j;
+        while ((j = text.indexOf(h.text, from)) >= 0) { for (let q = j; q < j + h.text.length; q++) mark[q] = k; from = j + h.text.length; }
+      });
+      const chars = [...text].map((ch, q) => {
+        const c = S.el("span", { class: "term-ch" }, row);
+        c.textContent = ch;
+        if (mark[q] >= 0) spans[mark[q]].push(c);
+        return c;
+      });
+      const cursor = S.el("span", { class: "term-cur" }, row);
+      const dur = Math.max(text.length / cps, .1);
+      S.at(start, dur, p => {
+        const n = Math.round(chars.length * p);
+        chars.forEach((c, q) => { c.style.visibility = q < n ? "visible" : "hidden"; });
+      }, "linear");
+      const next = (spec.lines || [])[i + 1];
+      const keep = next && typeof next === "object" && next.cont ? start + dur : 1e9;
+      S.at(start, .01, (p, tt) => {
+        cursor.style.visibility = (p > 0 && tt < keep + .05) ? (Math.floor(tt * 2.2) % 2 ? "hidden" : "visible") : "hidden";
+      }, "linear");
+      cur = start + dur + .35;
+    });
+    // подсветка флагов: янтарь + выноска с подписью над/под окном
+    hls.forEach((h, k) => {
+      const at = Array.isArray(spec.hl_at) && spec.hl_at[k] != null ? +spec.hl_at[k] : cur + .3 + k * .8;
+      S.at(at, .3, p => spans[k].forEach(c => c.classList.toggle("hl", p > .3)));
+      if (!h.note || !spans[k].length) return;
+      const note = S.el("div", { class: "term-note" }, S.root, S.md(h.note));
+      S.afterLayout(() => {
+        const a = S.rect(spans[k][0]), b = S.rect(spans[k][spans[k].length - 1]);
+        const y = Math.max(a.b, b.b) + 10, x0 = a.x, x1 = b.r;
+        const w = S.rect(win), up = h.side === "up";
+        const xm = (x0 + x1) / 2;
+        const y0 = up ? Math.min(a.y, b.y) - 8 : y;
+        const yb = up ? w.y - 46 : Math.max(y + 46, w.b + 46);
+        const st = S.trace([[xm, y0], [xm, yb]], { kind: "accent", chamfer: 0 });
+        const pd = S.pad(xm, yb, { kind: "accent" });
+        note.style.left = Math.max(60, Math.min(xm - 20, 1920 - 60 - note.offsetWidth)) + "px";
+        note.style.top = (up ? yb - 22 : yb + 22) + "px";
+        if (up) note.style.transform = "translateY(-100%)";
+        S.draw(st, at + .15, { dur: .25 });
+        S.solder(pd, at + .4);
+      });
+      S.fade(note, at + .45, { dur: .35 });
+    });
+    if (spec.caption) S.rise(S.el("p", { class: "term-cap" }, S.content, S.md(spec.caption)), S.end + .2);
+  });
+
+  // ======================================================================
+  // lines — линейный график: временные ряды, «ножницы»
+  // ======================================================================
+  R("lines", (spec) => {
+    let t = S.header(spec, 0);
+    const series = spec.series.map((sr, i) => ({
+      ...sr, tone: sr.tone || (i === 0 ? "main" : "dim"),
+      pts: sr.points.map(([x, y]) => [+x, S.parseNum(y).a]),
+    }));
+    const all = series.flatMap(s => s.pts);
+    const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+    const x0 = spec.x?.[0] ?? Math.min(...xs), x1 = spec.x?.[1] ?? Math.max(...xs);
+    const yStep = spec.y?.step ?? niceStep(Math.max(...ys));
+    const yMax = spec.y?.max ?? Math.ceil(Math.max(...ys) / yStep) * yStep;
+    const yMin = spec.y?.min ?? 0;
+
+    const plot = S.el("div", { class: "ln-plot" }, S.content);
+    if (spec.unit) S.el("div", { class: "ln-unit" }, plot, md(spec.unit));
+    const draw = spec.draw ?? 2.2;                 // сколько идёт «перо» по оси X
+    const starts = series.map((s, i) => S.cue(spec, i, t + .2 + i * .6));
+    t = Math.max(...starts) + draw;
+
+    S.afterLayout(() => {
+      const r = S.rect(plot);
+      const L = r.x + 110, R_ = r.r - (spec.gutter ?? 420), T = r.y + 40, B = r.b - 64;
+      const X = x => L + (x - x0) / (x1 - x0) * (R_ - L);
+      const Y = y => B - (y - yMin) / (yMax - yMin) * (B - T);
+      const t0 = starts[0];
+
+      // сетка и подписи осей
+      const grid = S.sv("g", { class: "ln-grid" }, S.under);
+      for (let v = yMin; v <= yMax + 1e-9; v += yStep) {
+        S.sv("line", { x1: L, x2: R_, y1: Y(v), y2: Y(v), class: v === yMin ? "base" : "" }, grid);
+        const lab = S.el("div", { class: "ln-ytick", style: `left:${L - 24}px; top:${Y(v)}px` }, S.root, S.fmt(v));
+        S.fade(lab, t0 - .1);
+      }
+      const xt = spec.xticks ?? niceXTicks(x0, x1);
+      xt.forEach(x => {
+        S.sv("line", { x1: X(x), x2: X(x), y1: B, y2: B + 12, class: "base" }, grid);
+        S.fade(S.el("div", { class: "ln-xtick", style: `left:${X(x)}px; top:${B + 18}px` }, S.root, String(x)), t0 - .1);
+      });
+      S.fade(grid, t0 - .2);
+
+      // события: пунктир и подпись, появляются, когда «перо» доходит до года
+      const xTime = (x) => t0 + (x - x0) / (x1 - x0) * draw;
+      (spec.events || []).forEach((ev, k) => {
+        const g = S.sv("g", { class: "ln-ev" }, S.under);
+        S.sv("line", { x1: X(ev.x), x2: X(ev.x), y1: T - 10 + (k % 2) * 46, y2: B }, g);
+        const lab = S.el("div", { class: "ln-evl", style: `left:${X(ev.x)}px; top:${T - 46 + (k % 2) * 46}px` }, S.root, md(ev.label));
+        S.fade(g, xTime(ev.x) - .1, { dur: .3 });
+        S.fade(lab, xTime(ev.x) - .1, { dur: .3 });
+      });
+
+      // ряды: ломаная открывается маской слева направо
+      const ends = [];
+      series.forEach((s, i) => {
+        const id = `lnclip${i}`;
+        const cp = S.sv("clipPath", { id }, S.over);
+        const cr = S.sv("rect", { x: L - 20, y: 0, width: 0, height: S.H }, cp);
+        const d = s.pts.map((p, j) => `${j ? "L" : "M"}${X(p[0])},${Y(p[1])}`).join(" ");
+        const path = S.sv("path", { d, class: `tr tr-${s.tone} ln-line`, "clip-path": `url(#${id})` }, S.over);
+        if (s.dashed) path.classList.add("ln-dash");
+        S.at(starts[i], draw, p => { cr.setAttribute("width", (R_ - L + 40) * p); }, "linear");
+        const last = s.pts[s.pts.length - 1];
+        const pad = S.pad(X(last[0]), Y(last[1]), { r: 11, kind: s.tone === "accent" ? "accent" : s.tone === "dim" ? "dim" : "main" });
+        S.solder(pad, starts[i] + draw - .05);
+        ends.push({ s, i, x: X(last[0]), y: Y(last[1]), at: starts[i] + draw });
+      });
+
+      // подписи на концах рядов, раздвинутые, чтобы не наезжали
+      const H_ = 120;
+      const sorted = [...ends].sort((a, b) => a.y - b.y);
+      sorted.forEach((e, k) => { e.ly = k ? Math.max(e.y, sorted[k - 1].ly + H_) : e.y; });
+      sorted.forEach(e => {
+        const box = S.el("div", { class: `ln-end tone-${e.s.tone}`, style: `left:${R_ + 40}px; top:${e.ly}px` }, S.root);
+        S.el("div", { class: "ln-name" }, box, md(e.s.label));
+        const v = S.el("div", { class: "ln-val" }, box);
+        const num = S.el("span", { class: "num" }, v);
+        if (e.s.unit ?? spec.end_unit) S.el("span", { class: "unit" }, v, " " + md(e.s.unit ?? spec.end_unit));
+        if (e.s.note) S.el("div", { class: "ln-note" }, box, md(e.s.note));
+        const lastV = e.s.points[e.s.points.length - 1][1];
+        S.rise(box, e.at - .1, { dy: 10, dur: .35 });
+        S.count(num, e.at - .1, e.s.value ?? lastV, { dur: .6 });
+        if (Math.abs(e.ly - e.y) > 2) {
+          const lead = S.trace([[e.x + 14, e.y], [R_ + 24, e.ly]], { kind: "faint", chamfer: 0 });
+          S.fade(lead, e.at);
+        }
+      });
+    });
+  });
+
+  function niceXTicks(a, b) {
+    const span = b - a, step = span > 30 ? 10 : span > 12 ? 5 : span > 6 ? 2 : 1;
+    const out = [];
+    for (let x = Math.ceil(a / step) * step; x <= b; x += step) out.push(x);
+    return out;
+  }
+
 })();

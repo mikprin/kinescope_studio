@@ -26,6 +26,7 @@ FONT = REPO / "tools/infographics/assets/fonts"
 FPS = 30
 W, H = 1920, 1080
 PLATE = "0x303030"
+RUNTIME_HASH = hashlib.sha1(b"".join(p.read_bytes() for p in sorted((REPO / "tools/infographics/runtime").glob("*")) if p.is_file())).hexdigest()[:10]
 
 
 def run(cmd, **kw):
@@ -115,14 +116,14 @@ class Build:
         defaults = yaml.safe_load((self.ep / "03_assets/cards/_defaults.yaml").read_text()) or {}
         spec = {**defaults, **base}
         last = 0.0
-        for key in ("at", "edge_at"):
+        for key in ("at", "edge_at", "hl_at"):
             if key in s:
                 rel = [round(max(0.0, a - s["t"]), 2) for a in s[key]]
                 spec[key] = rel
                 last = max([last] + [r for r in rel if r < s["dur"]])
         # рендерим только анимацию + запас, остальное держим стоп-кадром
         spec["duration"] = round(min(s["dur"], max(last + 2.5, 4.5)), 2)
-        key = h(spec)
+        key = h(spec, RUNTIME_HASH)  # правка шаблонов/стиля тоже инвалидирует кэш
         d = self.out / "cards"
         stem = f"{s['id']}_{s['card']}_{key}"
         mov = d / "_render" / f"{stem}.mov"
@@ -134,11 +135,14 @@ class Build:
 
     def lower_mov(self, name):
         d = self.out / "lowers"
-        mov = d / "_render" / f"{name}.mov"
+        src = self.ep / "03_assets/lowers"
+        key = h((src / f"{name}.yaml").read_text(), (src / "_defaults.yaml").read_text(), RUNTIME_HASH)
+        stem = f"{name}_{key}"
+        mov = d / "_render" / f"{stem}.mov"
         if not mov.exists():
-            shutil.copy(self.ep / "03_assets/lowers" / f"{name}.yaml", d / f"{name}.yaml")
-            shutil.copy(self.ep / "03_assets/lowers/_defaults.yaml", d / "_defaults.yaml")
-            run([RENDER, d / f"{name}.yaml", "--mov", "-o", d / "_render"], cwd=REPO)
+            shutil.copy(src / f"{name}.yaml", d / f"{stem}.yaml")
+            shutil.copy(src / "_defaults.yaml", d / "_defaults.yaml")
+            run([RENDER, d / f"{stem}.yaml", "--mov", "-o", d / "_render"], cwd=REPO)
         return mov
 
     # ── шот ────────────────────────────────────────────────────
@@ -150,14 +154,15 @@ class Build:
         if k == "clip":
             src = self.path(self.cfg["sources"][s["src"]])
             inputs += ["-ss", str(s["in"]), "-t", f"{dur + 1:.3f}", "-i", src]
-            fc.append(f"[0:v]fps={FPS},setsar=1,split[a][b];"
+            crop = f"crop={s['crop']}," if s.get("crop") else ""  # "w:h:x:y" — например, срезать поля записи экрана
+            fc.append(f"[0:v]{crop}fps={FPS},setsar=1,split[a][b];"
                       f"[a]scale={w}:-2,crop={w}:{hh},gblur=sigma={40 * w // W},eq=brightness=-0.18:saturation=0.8[bg];"
                       f"[b]scale=-2:{hh}[fg];[bg][fg]overlay=(W-w)/2:0[v0]")
         elif k in ("image", "photo"):
             img = self.still(s["img"]) if k == "image" else self.photo_still(s["img"], s.get("caption", ""))
             z = 0.06 if k == "image" else 0.03
             fit = s.get("fit")
-            big = self.out / "stills" / f"{Path(img).stem}_{2 * w}{'_blur' if fit == 'blur' else ''}.png"
+            big = self.out / "stills" / f"{Path(img).stem}_{h(str(img))}_{2 * w}{'_blur' if fit == 'blur' else ''}.png"
             if fit == "blur" and not big.exists():
                 # вертикальная/квадратная картинка по центру на размытом и затемнённом фоне самой себя
                 run(["ffmpeg", "-v", "error", "-y", "-i", img, "-filter_complex",

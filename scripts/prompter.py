@@ -107,6 +107,9 @@ def to_blocks(lines: list[str]):
         if g[0].startswith(">"):
             text = " ".join(l.lstrip(">").strip() for l in g)
             blocks.append(("cue", text))
+        elif g[0].startswith("[") and g[-1].rstrip().endswith("]"):
+            # абзац целиком в квадратных скобках — подсказка для монтажа: [плашка: …], [ТВОЁ: …]
+            blocks.append(("cue", " ".join(l.strip() for l in g)[1:-1]))
         elif g[0].startswith(NOTE_PREFIXES):
             for l in g:  # заметки — построчно, их часто пишут подряд без пустой строки
                 blocks.append(("note", l.strip()))

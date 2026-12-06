@@ -1,7 +1,7 @@
 // Скин «board»: three.js, ортографическая камера, плата + корпуса + дорожки.
 import * as THREE from "three";
 import { C, makePart, makeBoard, makeTrace, makePad, lineMat, Line2, LineGeometry } from "./parts.js";
-import { chamfer, offset, resample, length, pointAt, lerp, clamp01, ease, hull } from "./geom.js";
+import { chamfer, offset, resample, length, pointAt, lerp, clamp01, ease, hull, markRect, lidAnchor } from "./geom.js";
 
 export function buildBoard(root, model, spec, T) {
   const W = 1920, H = 1080;
@@ -198,8 +198,28 @@ export function buildBoard(root, model, spec, T) {
     return hull(q);
   };
   const topCenter = (p) => project(p.x, p.y, partObjs[p.id]?.userData.top ?? 1);
+  // экранная оболочка платы (8 углов бруска толщиной 1.6 мм)
+  const boardHull = () => {
+    const q = [];
+    for (const x of [0, b.w]) for (const y of [0, b.h]) for (const z of [0, -1.6]) q.push(project(x, y, z));
+    return hull(q);
+  };
+  const lidZ = (p) => partObjs[p.id]?.userData.top ?? 1;
+  // маркировка на крышке: прямоугольник текста в мм (как в parts.js → marking), null если её нет
+  const markMM = (p) => markRect(p);
+  const markHull = (p) => {
+    const m = markMM(p); if (!m) return null;
+    const z = lidZ(p);
+    return hull([[m[0], m[1]], [m[2], m[1]], [m[2], m[3]], [m[0], m[3]]].map(([x, y]) => project(x, y, z)));
+  };
+  // якорь выноски: точка на крышке между маркировкой и краем, обращённым к выноске
+  const anchor = (p, side, u = 0) => lidAnchor(p, side, lidZ(p), project, u);
+  // выполнить fn в каждом ключевом положении камеры (база + конец каждого наезда) и вернуть камеру на место
+  const atCams = (fn) => { const r = keys.map((k) => (applyCam(k.v), fn())); applyCam(camState); return r; };
+  // во сколько раз камера сейчас ближе базовой (1 — без наезда)
+  const zoom = () => base.s / camState.s;
   model.warnings ??= [];
   for (const k of keys.slice(1)) if (k.v.s / base.s > .7) model.warnings.push({ rule: "move-weak-zoom", at: k.t, ratio: +(base.s / k.v.s).toFixed(2), hint: "уменьшите pad: цель занимает 1/pad рамки кадра" });
   if (signalTick) T.at(0, 1e9, (_, t) => signalTick(t), "linear", -.5);
-  return { signal: signalTick, render: () => renderer.render(scene, cam), project, screenBox, screenHull, topCenter, info: () => renderer.info.render };
+  return { signal: signalTick, render: () => renderer.render(scene, cam), project, screenBox, screenHull, topCenter, boardHull, markHull, anchor, atCams, zoom, info: () => renderer.info.render };
 }

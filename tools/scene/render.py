@@ -11,7 +11,7 @@
 
 Рядом пишется <имя>.lint.json: перекрытия подписей, подписи шире корпуса и т. п.
 """
-import argparse, io, json, subprocess, sys, time
+import argparse, io, json, re, subprocess, sys, time
 from pathlib import Path
 
 import yaml
@@ -36,6 +36,18 @@ def collect(inputs):
     for i in map(Path, inputs):
         out += sorted(p for p in i.glob("*.yaml") if not p.name.startswith("_")) if i.is_dir() else [i]
     return out
+
+
+def dedupe(lint):
+    """Одна запись на нарушение: t — первый момент, ts — все моменты, где оно есть."""
+    out = {}
+    for e in lint:
+        k = json.dumps({k: v for k, v in e.items() if k not in ("t", "cover", "zoom")}, ensure_ascii=False, sort_keys=True)
+        k = re.sub(r"\d+(?:[.,]\d+)?", "#", k)   # «t = 1.05 нс» и «t = 3.68 нс» — одно и то же нарушение
+        if k in out: out[k]["ts"].append(e["t"])
+        else: out[k] = {**e, "ts": [e["t"]]}
+    for e in out.values(): e["t"] = min(e["ts"]); e["ts"] = sorted(set(e["ts"]))
+    return sorted(out.values(), key=lambda e: (e["t"], e["rule"]))
 
 
 def main():
@@ -75,16 +87,21 @@ def main():
             t_end = a.at if a.at is not None else dur
             t0 = time.time(); png = shot(t_end); dt = time.time() - t0
             (out / f"{sp.stem}.png").write_bytes(png)
-            lint = page.evaluate("() => KS.lint()")
-            (out / f"{sp.stem}.lint.json").write_text(json.dumps({"lint": lint, "inspect": page.evaluate("() => KS.inspect()")}, ensure_ascii=False, indent=1))
-            # контактный лист 4×2
+            lint = []
+            add_lint = lambda: lint.extend(page.evaluate("() => KS.lint()"))
+            add_lint()
+            # контактный лист 4×2; lint — в каждом его моменте (наезды, сборка, развёртка)
             ts = [dur * (i + 1) / 8 for i in range(8)]
             sheet = Image.new("RGBA", (1920, 1080), (17, 17, 17, 255))
             for i, t in enumerate(ts):
                 im = Image.open(io.BytesIO(shot(t))).convert("RGBA").resize((480, 270))
+                add_lint()
                 sheet.alpha_composite(im, ((i % 4) * 480, (i // 4) * 270 + 270))
             sheet.save(out / f"{sp.stem}.sheet.png")
-            msg = f"✓ {sp.name}: {info['parts']} корп., {info['traces']} дор., кадр {dt:.2f} с, lint {len(lint)}" + (f"\n  stats: {json.dumps(info['stats'], ensure_ascii=False)}" if info.get("stats") else "")
+            lint = dedupe(lint)
+            (out / f"{sp.stem}.lint.json").write_text(json.dumps({"lint": lint, "inspect": page.evaluate("() => KS.inspect()")}, ensure_ascii=False, indent=1))
+            perf = page.evaluate("() => KS.perf()")
+            msg = f"✓ {sp.name}: {info['parts']} корп., {info['traces']} дор., кадр {dt:.2f} с, подписи ≤ {perf} мс, lint {len(lint)}" + (f"\n  stats: {json.dumps(info['stats'], ensure_ascii=False)}" if info.get("stats") else "")
             for kind in [k for k in ("mp4", "mov") if getattr(a, k)]:
                 vargs = ["-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p"] if kind == "mp4" else ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"]
                 ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(a.fps), "-i", "-", *vargs, str(out / f"{sp.stem}.{kind}")], stdin=subprocess.PIPE)

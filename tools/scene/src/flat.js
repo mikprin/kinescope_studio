@@ -1,5 +1,5 @@
 // Скин «flat»: вид сверху в SVG. Та же модель, что у board.
-import { chamfer, offset, length } from "./geom.js";
+import { chamfer, offset, length, ringBetween } from "./geom.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const sv = (tag, attrs, parent) => {
@@ -66,5 +66,22 @@ export function buildFlat(root, model, spec, T) {
   const project = (x, y) => P(x, y);
   const screenBox = (p) => { const [x0, y0] = P(p.x - p.w / 2, p.y - p.h / 2); return [x0, y0, x0 + p.w * s, y0 + p.h * s]; };
   const screenHull = (p) => { const [a, b, c, d] = screenBox(p); return [[a, b], [c, b], [c, d], [a, d]]; };
-  return { render: () => {}, project, screenBox, screenHull, topCenter: (p) => P(p.x, p.y) };
+  const rectH = ([a, b, c, d]) => [[a, b], [c, b], [c, d], [a, d]];
+  const boardHull = () => (b.form === "plain" ? null : rectH([...P(0, 0), ...P(b.w, b.h)]));
+  // маркировка — как в цикле выше: SVG-текст по центру корпуса, если он поместился
+  const markPx = (p) => {
+    if (!p.mark || p.label || p.pkg === "passive") return null;
+    const fs = Math.min(p.h * s * .45, p.w * s / Math.max(2.2, p.mark.length * .7));
+    if (fs < 14) return null;
+    const [cx, cy] = P(p.x, p.y), hw = p.mark.length * .62 * fs / 2 + 4;
+    return [cx - hw, cy - fs * .45, cx + hw, cy + fs * .45];
+  };
+  const markHull = (p) => { const m = markPx(p); return m && rectH(m); };
+  const anchor = (p, side, u = 0) => {
+    const [x0, y0, x1, y1] = screenBox(p), m = markPx(p), cx = (x0 + x1) / 2 + u * (x1 - x0) * .35;
+    if (!m) return [cx, (y0 + y1) / 2, 8];
+    const [e, i] = side === "top" ? [y0, m[1]] : [y1, m[3]];
+    return [cx, ...ringBetween(e, i)];
+  };
+  return { render: () => {}, project, screenBox, screenHull, topCenter: (p) => P(p.x, p.y), boardHull, markHull, anchor, atCams: (fn) => [fn()], zoom: () => 1 };
 }

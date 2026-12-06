@@ -106,3 +106,79 @@ export function overlap(A, B, margin = 0) {
   return true;
 }
 export const rectPoly = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+
+/** Прямоугольник текста маркировки на крышке, мм [x0, y0, x1, y1] — повторяет parts.js → marking(). */
+export function markRect(p) {
+  if (!p.mark) return null;
+  const W = p.pkg === "bga" ? p.w - .9 : p.w - .2, D = p.pkg === "bga" ? p.h - .9 : p.h - .2;
+  const fs = Math.min(D * .42, W / Math.max(2.2, p.mark.length * .66));
+  const hw = Math.min(W, p.mark.length * .62 * fs) / 2 + fs * .08, hh = fs * .40;
+  return [p.x - hw, p.y - hh, p.x + hw, p.y + hh];
+}
+
+/**
+ * Якорь выноски на крышке: середина полосы между маркировкой и краем крышки,
+ * обращённым к выноске (top — дальний край, y меньше; bottom — ближний).
+ * Возвращает [sx, sy, r] — экранную точку и радиус кольца, который помещается в полосу.
+ */
+export function lidAnchor(p, side, z, project, u = 0) {
+  const m = markRect(p), x = p.x + u * p.w * .35;   // u ∈ [-1, 1] — сдвиг вдоль края крышки
+  const [sx, sc] = project(x, p.y, z);
+  if (!m) return [sx, sc, 8];
+  const [, e] = project(x, side === "top" ? p.y - p.h / 2 : p.y + p.h / 2, z);
+  const [, i] = project(x, side === "top" ? m[1] : m[3], z);
+  return [sx, ...ringBetween(e, i)];
+}
+
+/**
+ * Кольцо между краем крышки e и краем маркировки i (экранные y): по середине полосы,
+ * а если полоса уже кольца — сдвинуто наружу за край ровно настолько, чтобы не задеть маркировку.
+ */
+export function ringBetween(e, i) {
+  const gap = Math.abs(e - i), dir = Math.sign(i - e) || 1;
+  if (gap >= 16) return [(e + i) / 2, Math.min(8, gap / 2 - 2)];
+  const r = 5;
+  return [e + dir * (gap - r - 2), r];
+}
+
+/** Точка внутри выпуклого многоугольника (любой обход). */
+export function inPoly(P, x, y) {
+  let s = 0;
+  for (let i = 0; i < P.length; i++) {
+    const a = P[i], b = P[(i + 1) % P.length];
+    const c = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+    if (c !== 0) { if (s === 0) s = Math.sign(c); else if (Math.sign(c) !== s) return false; }
+  }
+  return true;
+}
+
+/** Доля прямоугольника, закрытая многоугольниками (выборка сеткой nx × ny). */
+export function coverage(r, polys, nx = 16, ny = 5) {
+  let hit = 0;
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+    const x = r[0] + (i + .5) * (r[2] - r[0]) / nx, y = r[1] + (j + .5) * (r[3] - r[1]) / ny;
+    if (polys.some((P) => inPoly(P, x, y))) hit++;
+  }
+  return hit / (nx * ny);
+}
+
+/** Пересекаются ли отрезки ab и cd (касание концами не считается). */
+export function segX(a, b, c, d) {
+  const cr = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+  const d1 = cr(c, d, a), d2 = cr(c, d, b), d3 = cr(a, b, c), d4 = cr(a, b, d);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
+/** Отрезок ab задевает прямоугольник r = [x0, y0, x1, y1]. */
+export function segRect(a, b, r) {
+  const inside = (p) => p[0] > r[0] && p[0] < r[2] && p[1] > r[1] && p[1] < r[3];
+  if (inside(a) || inside(b)) return true;
+  const c = [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
+  return c.some((p, i) => segX(a, b, p, c[(i + 1) % 4]));
+}
+
+/** Отрезок ab задевает выпуклый многоугольник P. */
+export function segPoly(a, b, P) {
+  if (inPoly(P, ...a) || inPoly(P, ...b)) return true;
+  return P.some((p, i) => segX(a, b, p, P[(i + 1) % P.length]));
+}

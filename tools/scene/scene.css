@@ -5,6 +5,7 @@
 .lbl span { display: block; font-family: var(--mono); font-size: 24px; letter-spacing: .08em; color: var(--trace); text-transform: uppercase; margin-top: 4px; }
 .lbl.inside { text-align: center; }
 .lbl.inside b { font-size: 30px; }
+.lbl.callout { outline: 14px solid transparent; }  /* подложка var(--bg) включается, только когда текст лёг на геометрию */
 .lbl.callout b { font-size: 34px; }
 .lbl.acc b { color: var(--accent); }
 .lbl.edge { font-family: var(--mono); font-weight: 600; font-size: 24px; color: var(--ink-2); background: var(--bg); padding: 2px 8px; letter-spacing: .06em; }

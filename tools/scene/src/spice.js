@@ -146,6 +146,8 @@ export function makeScope(root, T, { tt, data, play }, o = {}) {
   svg.style.zIndex = 5;
   const ovl = div("layer ovl", root);
   ovl.style.zIndex = 6;
+  ovl.dataset.panel = [x - 16, y - 64, x + w + 16, y + h + 72].join(",");   // текст осциллографа не выходит за рамку
+  ovl.dataset.name = "scope";
   const m = data.meta, nX = data.x[0].length;
   const near = data.x.map((r) => r[0]), far = data.x.map((r) => r[nX - 1]);
   const vlo = Math.min(0, m.undershoot) - .1, vhi = Math.max(1.2, m.peak * 1.08);

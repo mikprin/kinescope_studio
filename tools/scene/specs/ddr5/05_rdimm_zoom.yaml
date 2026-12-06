@@ -1,0 +1,15 @@
+# Анимация: собрали планку → команды бегут к RCD → наезд на RCD
+ref: "FIG.05 · RCD"
+recipe: dimm
+skin: board
+camera: {elev: 40, azim: -14}
+frame: [112, 260, 1696, 600]
+duration: 7
+build: {at: .2, dur: 2.4, order: [rcd, pmic, spd, dramA, dramB, dbA, dbB, caps]}
+flow:
+  - {group: ca, at: 2.6, dur: 4.4, speed: 14, spacing: 3, accent: true}
+  - {group: [qcaA, qcaB], at: 3.4, dur: 3.6, speed: 22, spacing: 4}
+moves:
+  - {at: 4.0, dur: 1.8, to: [rcd, pmic], pad: 1.15}
+labels:
+  - {text: RCD, sub: "раздаёт команды на все чипы", target: rcd, side: bottom, accent: true}

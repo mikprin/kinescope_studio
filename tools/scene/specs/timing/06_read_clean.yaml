@@ -1,0 +1,11 @@
+# Чтение без помех: строб DQS, данные DQ0, точки чтения на фронтах строба
+ref: "FIG.06 · ЧТЕНИЕ"
+title: "Как контроллер читает биты"
+duration: 5
+timing:
+  channel: {bw: .4, zeta: .55}
+  top: 330
+  sweep: {at: .6, dur: 3.4}
+  lanes:
+    - {id: dqs, label: DQS, sub: "строб", kind: strobe, phase: .5, h: 100}
+    - {id: dq0, label: DQ0, sub: "данные", bits: "0110100001011001", sample: true}

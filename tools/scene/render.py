@@ -1,0 +1,103 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["playwright>=1.50", "pyyaml>=6", "pillow>=10"]
+# ///
+"""Рендер сцен движка (прототип): YAML → Chromium (WebGL на GPU) → PNG / контактный лист / видео.
+
+  tools/scene/render.py tools/scene/specs/ddr5            # PNG финального кадра + sheet + lint
+  tools/scene/render.py spec.yaml --mp4                   # плюс видео
+  tools/scene/render.py spec.yaml --at 2.0                # кадр в момент t
+
+Рядом пишется <имя>.lint.json: перекрытия подписей, подписи шире корпуса и т. п.
+"""
+import argparse, io, json, subprocess, sys, time
+from pathlib import Path
+
+import yaml
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent
+GPU_ARGS = ["--use-angle=vulkan", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"]
+
+
+def ensure_bundle():
+    dist = ROOT / "dist/scene.js"
+    src = max(p.stat().st_mtime for p in (ROOT / "src").rglob("*.js"))
+    if not dist.exists() or dist.stat().st_mtime < src:
+        if not (ROOT / "node_modules").exists():
+            subprocess.run(["npm", "install", "--silent"], cwd=ROOT, check=True)
+        subprocess.run(["node", "build.mjs"], cwd=ROOT, check=True)
+
+
+def collect(inputs):
+    out = []
+    for i in map(Path, inputs):
+        out += sorted(p for p in i.glob("*.yaml") if not p.name.startswith("_")) if i.is_dir() else [i]
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("specs", nargs="+")
+    ap.add_argument("--at", type=float)
+    ap.add_argument("--mp4", action="store_true")
+    ap.add_argument("--mov", action="store_true")
+    ap.add_argument("--fps", type=int, default=30)
+    ap.add_argument("--cpu", action="store_true", help="SwiftShader вместо GPU")
+    ap.add_argument("-o", "--out")
+    a = ap.parse_args()
+    ensure_bundle()
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(args=[] if a.cpu else GPU_ARGS)
+        page = browser.new_page(viewport={"width": 1920, "height": 1080})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: m.type == "error" and errors.append(m.text))
+        for sp in collect(a.specs):
+            spec = yaml.safe_load(sp.read_text())
+            if "spice" in spec:
+                sys.path.insert(0, str(ROOT / "sim"))
+                import ngspice
+                t0 = time.time(); spec["__sim"] = ngspice.run(spec["spice"])
+                print(f"  ngspice: {len(spec['spice']['cases'])} вар. за {time.time() - t0:.1f} с · " + "; ".join(f"{k}: выброс {c['meta']['overshoot_pct']}%, уст. {c['meta']['settle_ns']} нс" for k, c in spec["__sim"]["cases"].items()))
+            out = Path(a.out) if a.out else sp.parent / "_render"
+            out.mkdir(parents=True, exist_ok=True)
+            page.goto((ROOT / "index.html").as_uri())
+            try:
+                info = page.evaluate("s => KS.load(s)", spec)
+            except Exception as e:
+                print(f"✗ {sp.name}: {e}"); continue
+            dur = info["duration"]
+            stage = page.locator("#stage")
+            shot = lambda t: (page.evaluate("t => KS.seek(t)", t), stage.screenshot(type="png", omit_background=True))[1]
+            t_end = a.at if a.at is not None else dur
+            t0 = time.time(); png = shot(t_end); dt = time.time() - t0
+            (out / f"{sp.stem}.png").write_bytes(png)
+            lint = page.evaluate("() => KS.lint()")
+            (out / f"{sp.stem}.lint.json").write_text(json.dumps({"lint": lint, "inspect": page.evaluate("() => KS.inspect()")}, ensure_ascii=False, indent=1))
+            # контактный лист 4×2
+            ts = [dur * (i + 1) / 8 for i in range(8)]
+            sheet = Image.new("RGBA", (1920, 1080), (17, 17, 17, 255))
+            for i, t in enumerate(ts):
+                im = Image.open(io.BytesIO(shot(t))).convert("RGBA").resize((480, 270))
+                sheet.alpha_composite(im, ((i % 4) * 480, (i // 4) * 270 + 270))
+            sheet.save(out / f"{sp.stem}.sheet.png")
+            msg = f"✓ {sp.name}: {info['parts']} корп., {info['traces']} дор., кадр {dt:.2f} с, lint {len(lint)}" + (f"\n  stats: {json.dumps(info['stats'], ensure_ascii=False)}" if info.get("stats") else "")
+            for kind in [k for k in ("mp4", "mov") if getattr(a, k)]:
+                vargs = ["-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p"] if kind == "mp4" else ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"]
+                ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(a.fps), "-i", "-", *vargs, str(out / f"{sp.stem}.{kind}")], stdin=subprocess.PIPE)
+                t0 = time.time(); n = int(dur * a.fps)
+                for f in range(n):
+                    ff.stdin.write(shot(f / a.fps))
+                ff.stdin.close(); ff.wait()
+                msg += f", {kind} {n} кадров за {time.time() - t0:.0f} с"
+            print(msg)
+            for e in errors: print("  JS:", e)
+            errors.clear()
+        browser.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

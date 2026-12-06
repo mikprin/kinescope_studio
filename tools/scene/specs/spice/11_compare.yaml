@@ -1,0 +1,21 @@
+# Дальний конец линии в трёх вариантах; числа — из ngspice
+ref: "FIG.11 · ТРИ ВАРИАНТА"
+title: "Что видит приёмник"
+scene: compare
+duration: 5
+compare_scene:
+  top: 300
+  h: 660
+  rows:
+    - {case: open,   label: "Без согласования", sub: "драйвер 10 Ом, конец открыт"}
+    - {case: series, label: "Последовательный R", sub: "10 + 40 Ом у драйвера", accent: true}
+    - {case: odt,    label: "Терминатор на конце", sub: "50 Ом у приёмника (ODT)"}
+spice:
+  tstop: 16n
+  step: 20p
+  source: {v: 1, delay: .3n, tr: .25n}
+  line: {z0: 50, td: 2n, segments: 40}
+  cases:
+    - {id: open,   rs: 10, cload: 2p}
+    - {id: series, rs: 50, cload: 2p}
+    - {id: odt,    rs: 10, rload: 50, cload: 2p}

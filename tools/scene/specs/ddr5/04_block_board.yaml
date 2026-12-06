@@ -1,0 +1,30 @@
+# Та же блок-схема, скин board: граф → «плата»
+ref: "FIG.04 · ДВА ПОДКАНАЛА"
+title: "Как ходят данные"
+skin: board
+frame: [112, 230, 1696, 760]
+camera: {elev: 48, azim: -10}
+duration: 4
+graph:
+  direction: UP
+  spacing: 10
+  layer_gap: 18
+  nodes:
+    - {id: mc,    label: "Контроллер памяти", sub: CPU, w: 120, h: 18, pkg: block}
+    - {id: rcd,   label: RCD, w: 26, h: 18, pkg: block, accent: true}
+    - {id: dbA,   label: "DB ×5", w: 34, h: 12, pkg: block}
+    - {id: dbB,   label: "DB ×5", w: 34, h: 12, pkg: block}
+    - {id: spd,   label: "SPD Hub", w: 24, h: 12, pkg: block}
+    - {id: dramA, label: "SDRAM ×10", sub: "подканал A", w: 48, h: 20, pkg: block}
+    - {id: dramB, label: "SDRAM ×10", sub: "подканал B", w: 48, h: 20, pkg: block}
+    - {id: pmic,  label: PMIC, w: 20, h: 12, pkg: block}
+  edges:
+    - {from: mc, to: dbA, label: "DQ A", lanes: 3, kind: main}
+    - {from: mc, to: rcd, label: "CA", lanes: 3, kind: main}
+    - {from: mc, to: dbB, label: "DQ B", lanes: 3, kind: main}
+    - {from: mc, to: spd, label: I3C}
+    - {from: dbA, to: dramA, lanes: 3, kind: main}
+    - {from: rcd, to: dramA}
+    - {from: rcd, to: dramB}
+    - {from: dbB, to: dramB, lanes: 3, kind: main}
+    - {from: spd, to: pmic}

@@ -1,0 +1,14 @@
+# Последовательное согласование: R вых драйвера + резистор = 50 Ом
+ref: "FIG.10 · СОГЛАСОВАНИЕ"
+title: "Резистор гасит отражение"
+duration: 9
+line_scene: {case: series, play: {at: .8, dur: 7.6}, driver_sub: "R вых 10 + 40 Ом"}
+spice:
+  tstop: 16n
+  step: 20p
+  source: {v: 1, delay: .3n, tr: .25n}
+  line: {z0: 50, td: 2n, segments: 40}
+  cases:
+    - {id: open,   rs: 10, cload: 2p}
+    - {id: series, rs: 50, cload: 2p}
+    - {id: odt,    rs: 10, rload: 50, cload: 2p}

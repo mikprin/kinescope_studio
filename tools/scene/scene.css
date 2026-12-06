@@ -1,0 +1,38 @@
+/* Подписи сцен движка. Цвета и шрифты — только токены из tools/infographics/runtime/tokens.css */
+.ovl { z-index: 4; }
+.lbl { position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform; }
+.lbl b { display: block; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; }
+.lbl span { display: block; font-family: var(--mono); font-size: 24px; letter-spacing: .08em; color: var(--trace); text-transform: uppercase; margin-top: 4px; }
+.lbl.inside { text-align: center; }
+.lbl.inside b { font-size: 30px; }
+.lbl.callout b { font-size: 34px; }
+.lbl.acc b { color: var(--accent); }
+.lbl.edge { font-family: var(--mono); font-weight: 600; font-size: 24px; color: var(--ink-2); background: var(--bg); padding: 2px 8px; letter-spacing: .06em; }
+.leader { fill: none; stroke: var(--trace); stroke-width: 3; stroke-linejoin: round; }
+.leader.acc, .leader-pad.acc { stroke: var(--accent); }
+.leader-pad { fill: var(--bg); stroke: var(--ink); stroke-width: 3; }
+.scene-title { position: absolute; left: var(--safe-x); top: var(--safe-y); z-index: 5; }
+.scene-title h1 { font-size: 56px; }
+
+/* ---------- timing ---------- */
+.tlabel { position: absolute; left: 0; top: 0; white-space: nowrap; }
+.tlabel b { display: block; font-size: 34px; font-weight: 700; text-transform: uppercase; }
+.tlabel span { display: block; font-family: var(--mono); font-size: 24px; color: var(--trace); letter-spacing: .08em; text-transform: uppercase; margin-top: 2px; }
+.tlabel.dim b { color: var(--ink-2); }
+.tlabel.acc b { color: var(--accent); }
+.tref { position: absolute; left: 0; top: 0; font-family: var(--mono); font-size: 24px; color: var(--trace); }
+.tbit { position: absolute; left: 0; top: 0; width: 24px; text-align: center; font-family: var(--mono); font-weight: 600; font-size: 32px; color: var(--ink); }
+.tbit.dim { color: var(--trace); }
+.tbit.bad { color: var(--alert); }
+.tcallout { position: absolute; left: 0; top: 0; white-space: nowrap; }
+.tcallout b { display: block; font-size: 34px; font-weight: 700; text-transform: uppercase; color: var(--alert); }
+.tcallout span { display: block; font-family: var(--mono); font-size: 24px; color: var(--ink-2); letter-spacing: .06em; text-transform: uppercase; margin-top: 4px; }
+.tresult { position: absolute; left: 0; top: 0; white-space: nowrap; opacity: 0; }
+.tresult b { font-family: var(--mono); font-size: 56px; font-weight: 700; color: var(--ink); margin-right: 18px; }
+.tresult span { font-family: var(--mono); font-size: 26px; color: var(--ink-2); letter-spacing: .06em; text-transform: uppercase; }
+.tresult.acc b { color: var(--accent); }
+.tresult.bad b { color: var(--alert); text-transform: uppercase; font-family: var(--sans); }
+.tclock { position: absolute; left: 0; top: 0; font-family: var(--mono); font-weight: 600; font-size: 40px; color: var(--ink); }
+.tresult.small b { font-size: 40px; margin-right: 12px; }
+.tresult.small span { font-size: 22px; }
+.tresult.small { line-height: 1.5; }

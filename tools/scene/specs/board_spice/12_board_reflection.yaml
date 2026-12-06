@@ -1,0 +1,22 @@
+# ngspice на 3D-плате: фронт бежит по «змейке» от контроллера к памяти и отражается
+ref: "FIG.12 · ОТРАЖЕНИЕ НА ПЛАТЕ"
+title: "Фронт бежит по дорожке"
+recipe: link
+skin: board
+camera: {elev: 42, azim: -18}
+frame: [112, 260, 1180, 640]
+duration: 10
+build: {at: .2, dur: 1.6, order: [drv, rcv, caps]}
+signal:
+  trace: sig
+  case: open
+  height: 7
+  play: {at: 2.0, dur: 7.6}
+  scope: {rect: [1370, 420, 438, 260]}
+spice:
+  tstop: 16n
+  step: 20p
+  source: {v: 1, delay: .3n, tr: .25n}
+  line: {z0: 50, td: 2n, segments: 48}
+  cases:
+    - {id: open, rs: 10, cload: 2p}

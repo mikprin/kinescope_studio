@@ -1,0 +1,17 @@
+# DDR5 RDIMM в псевдо-3D: рецепт dimm, скин board
+ref: "FIG.01 · DDR5 RDIMM"
+title: "Что на планке"
+recipe: dimm
+skin: board
+camera: {elev: 40, azim: -14}
+frame: [112, 330, 1696, 520]
+duration: 4.5
+build: {at: .3, dur: 3.2, order: [rcd, pmic, spd, dramA, dramB, dbA, dbB, caps]}
+labels:
+  - {text: SDRAM, sub: "подканал A", target: dramA, side: top}
+  - {text: SDRAM, sub: "подканал B", target: dramB, side: top}
+  - {text: SPD Hub, target: spd, side: top}
+  - {text: RCD, sub: "буфер команд", target: rcd, side: bottom, accent: true}
+  - {text: PMIC, sub: "питание на планке", target: pmic, side: bottom}
+  - {text: "DB ×5", target: dbA, side: bottom}
+  - {text: "DB ×5", target: dbB, side: bottom}

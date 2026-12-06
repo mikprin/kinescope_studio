@@ -1,0 +1,17 @@
+# То же, вид сверху (скин flat)
+ref: "FIG.02 · DDR5 RDIMM"
+title: "Что на планке"
+recipe: dimm
+skin: flat
+
+frame: [112, 300, 1696, 520]
+duration: 4.5
+build: {at: .3, dur: 3.2, order: [rcd, pmic, spd, dramA, dramB, dbA, dbB, caps]}
+labels:
+  - {text: SDRAM, sub: "подканал A", target: dramA, side: top}
+  - {text: SDRAM, sub: "подканал B", target: dramB, side: top}
+  - {text: SPD Hub, target: spd, side: top}
+  - {text: RCD, sub: "буфер команд", target: rcd, side: bottom, accent: true}
+  - {text: PMIC, sub: "питание на планке", target: pmic, side: bottom}
+  - {text: "DB ×5", target: dbA, side: bottom}
+  - {text: "DB ×5", target: dbB, side: bottom}

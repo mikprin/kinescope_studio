@@ -1,0 +1,19 @@
+# Тот же поток, но соседняя линия переключается в момент чтения, плюс шум
+ref: "FIG.07 · ПЕРЕКРЁСТНАЯ ПОМЕХА"
+title: "Сосед портит бит"
+duration: 6
+timing:
+  channel: {bw: .4, zeta: .55}
+  top: 330
+  sweep: {at: .6, dur: 3.6}
+  lanes:
+    - {id: dqs, label: DQS, sub: "строб", kind: strobe, phase: .5, h: 90}
+    - {id: dq1, label: DQ1, sub: "сосед", bits: "1100101001110010", phase: .3, dim: true, h: 90}
+    - id: dq0
+      label: DQ0
+      sub: "данные"
+      bits: "0110100001011001"
+      sample: true
+      xtalk: {bits: "1100101001110010", phase: .3, k: .55}
+      noise: {sigma: .025, seed: 7}
+      error_sub: "фронт соседа совпал с моментом чтения"

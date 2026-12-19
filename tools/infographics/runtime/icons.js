@@ -66,6 +66,12 @@ window.KS_ICONS = {
   user: `
     <circle cx="32" cy="22" r="11"/>
     <path d="M10 56c2-12 11-18 22-18s20 6 22 18"/>`,
+  like: `
+    <path d="M10 30h10v24H10z"/>
+    <path d="M20 32l9-17c4-1 7 2 6 7l-2 8h15c3 0 5 3 4 6l-4 15c-1 3-3 3-5 3H20"/>`,
+  reply: `
+    <path d="M8 12h48v30H30l-12 10V42H8z"/>
+    <path class="d" d="M18 24h28M18 32h18"/>`,
   globe: `
     <circle cx="32" cy="32" r="24"/>
     <path class="d" d="M8 32h48M32 8c-8 8-8 40 0 48M32 8c8 8 8 40 0 48"/>`,

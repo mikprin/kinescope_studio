@@ -13,7 +13,9 @@ scripts/install_deepfilter.sh). Берёт любой вход ffmpeg, отда�
 Задержку STFT компенсируем (-D), поэтому таймкоды WhisperX остаются валидными.
 Скорость на CPU ~15× реального времени.
 Громкость сеть не трогает (голос ±0.5 дБ), поэтому выход приводится к --lufs (по умолчанию −14,
-как voice.py) двухпроходным loudnorm, пик ≤ −1.5 dBTP; --lufs 0 — оставить уровень исходника.
+как voice.py) двухпроходным loudnorm, пик ≤ −1.5 dBTP; --lufs 0 — оставить уровень исходника
+(тогда выход float32: тихий сигнал в 16 битах потерял бы младшие разряды).
+Перед сетью пик входа поднимается до −3 dBFS: иначе у тихих записей паузы квантуются в ноль.
 """
 import argparse
 import json
@@ -38,14 +40,26 @@ def loudnorm(src, dst, lufs=-14.0, tp=-1.5):
                    check=True)
 
 
+def pregain(src, target=-3.0, cap=40.0):
+    """Усиление (дБ), которое поднимает пиковый уровень src до target dBFS. Не ослабляет."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", src, "-vn", "-ac", "1", "-af", "volumedetect",
+                        "-f", "null", "-"], capture_output=True, text=True, check=True)
+    peak = float(r.stderr.rsplit("max_volume:", 1)[1].split("dB")[0])
+    return max(0.0, min(cap, target - peak))
+
+
 def deep_filter(src, dst, atten=24.0, pf=False, lufs=-14.0):
     """src: любой аудио/видеофайл; dst: моно WAV 48 кГц, pcm_s16le. lufs=None/0 — без нормализации."""
     if not os.access(BIN, os.X_OK):
         sys.exit(f"нет {os.path.normpath(BIN)} — запусти scripts/install_deepfilter.sh")
     with tempfile.TemporaryDirectory() as d:
         wav = os.path.join(d, "in.wav")
+        # Тихий исходник (BT-гарнитура, −40 LUFS) в 16 битах: подавленные на atten паузы уходят ниже
+        # младшего бита и становятся цифровым нулём, а последующий loudnorm поднимает шум квантования —
+        # звук «рвётся». Поэтому до сети поднимаем пик до −3 dBFS, а после снимаем этот подъём.
+        gain = pregain(src)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vn", "-ac", "1", "-ar", "48000",
-                        "-c:a", "pcm_s16le", wav], check=True)
+                        "-af", f"volume={gain:.2f}dB", "-c:a", "pcm_s16le", wav], check=True)
         cmd = [BIN, "-D", "-a", f"{atten:g}", "-o", os.path.join(d, "out"), wav]
         if pf:
             cmd.insert(1, "--pf")
@@ -53,8 +67,11 @@ def deep_filter(src, dst, atten=24.0, pf=False, lufs=-14.0):
         out = os.path.join(d, "out", "in.wav")
         if lufs:
             loudnorm(out, dst, lufs)
-        else:
+        elif abs(gain) < 0.05:
             shutil.move(out, dst)
+        else:  # уровень исходника; float, чтобы тихий сигнал снова не квантовался в 16 бит
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", out, "-af", f"volume={-gain:.2f}dB",
+                            "-c:a", "pcm_f32le", dst], check=True)
 
 
 def main():

@@ -525,6 +525,163 @@
   });
 
   // ======================================================================
+  // comments — комментарии зрителей всплывают по одному; ответы цепляются дорожкой к родителю
+  // ======================================================================
+  R("comments", (spec) => {
+    const layout0 = spec.layout || "stack";
+    // stickers — тот же pile, но раскладку, наклон и масштаб считает движок: «наклеили на экран»
+    const stick = layout0 === "stickers";
+    const layout = stick ? "pile" : layout0;
+    S.content.classList.add(`pos-${spec.position || "center"}`, `align-${spec.align || "left"}`);
+    let t = S.header(spec, 0);
+    if (spec.width) S.root.style.setProperty("--cm-w", spec.width + "px");
+    const wrap = S.el("div", { class: layout === "pile" ? "cm-pile" + (stick ? " cm-stickers" : "") : "cm-list" }, S.content);
+    const rnd = mulberry32(spec.seed ?? 7);
+    const hlSet = new Set([].concat(spec.highlight ?? []));
+    const items = [];
+    (spec.comments || []).forEach((c0, i) => {
+      const c = typeof c0 === "string" ? { text: c0 } : c0;
+      const reply = c.reply != null && c.reply !== false;
+      const card = S.el("div", { class: "cm" + (reply ? " cm-reply" : "") + (hlSet.has(i) ? " hl" : "") }, wrap);
+      if (c.width) card.style.maxWidth = c.width + "px";
+      const av = S.el("div", { class: "cm-av" }, card);
+      S.icon("user", { size: 40, parent: av });
+      const body = S.el("div", { class: "cm-body" }, card);
+      const kind = c.label ?? (reply ? "Ответ" : "Комментарий");
+      S.el("div", { class: "cm-head" }, body, (c.author ? `<b>${md(c.author)}</b>` : "") + md(kind));
+      S.el("div", { class: "cm-text" }, body, md(c.text));
+      let likeNum = null;
+      if (c.likes != null || c.replies) {
+        const foot = S.el("div", { class: "cm-foot" }, body);
+        if (c.likes != null) {
+          const s = S.el("span", {}, foot);
+          S.icon("like", { size: 30, parent: s });
+          likeNum = S.el("span", { class: "num" }, s);
+        }
+        if (c.replies) {
+          const s = S.el("span", {}, foot);
+          S.icon("reply", { size: 30, parent: s });
+          S.el("span", {}, s, md(`${c.replies} ${plural(c.replies, ["ответ", "ответа", "ответов"])}`));
+        }
+      }
+      const at = S.cue(spec, i, t + .2 + i * (spec.step ?? (stick ? .22 : 1.1)));
+      // ответ на кого: индекс родителя или true — ближайший предыдущий не-ответ
+      let parent = null;
+      if (reply) {
+        parent = typeof c.reply === "number" ? c.reply : null;
+        if (parent == null) for (let j = i - 1; j >= 0; j--) if (!items[j]?.reply) { parent = j; break; }
+      }
+      const tilt = spec.tilt ?? 7, jit = spec.scale_jitter ?? .08;
+      items.push({ card, av, likeNum, likes: c.likes, at, reply, parent, pos: c.pos,
+        k: c.scale ?? (stick ? (spec.scale ?? .62) * (1 + (rnd() * 2 - 1) * jit) : spec.scale ?? 1),
+        rot: c.rot ?? (stick ? (rnd() * 2 - 1) * tilt : 0),
+        spin: stick ? (rnd() < .5 ? -1 : 1) * (3 + rnd() * 5) : 0 });
+    });
+
+    // pile: карточки вразброс, внахлёст — «пишут все подряд»
+    if (stick) {
+      // раскладка после вёрстки: нужны размеры карточек и области
+      S.afterLayout(() => {
+        const W0 = wrap.clientWidth, H0 = wrap.clientHeight, spill = spec.spill ?? 60;
+        const placed = [];
+        items.forEach((it, i) => {
+          const w = it.card.offsetWidth * it.k, h = it.card.offsetHeight * it.k;
+          let best = it.pos, bestCost = Infinity;
+          if (!best) for (let n = 0; n < (spec.tries ?? 60); n++) {
+            const x = -spill + rnd() * Math.max(1, W0 + 2 * spill - w);
+            const y = -spill + rnd() * Math.max(1, H0 + 2 * spill - h);
+            // штраф за перекрытие: свежие соседи весят больше — новые ложатся на старые, а не на последний
+            let cost = 0;
+            placed.forEach((o, j) => {
+              const ox = Math.max(0, Math.min(x + w, o.x + o.w) - Math.max(x, o.x));
+              const oy = Math.max(0, Math.min(y + h, o.y + o.h) - Math.max(y, o.y));
+              cost += ox * oy * (1 + 2 * (j + 1) / placed.length);
+            });
+            if (cost < bestCost) { bestCost = cost; best = [x, y]; }
+          }
+          placed.push({ x: best[0], y: best[1], w, h });
+          // transform-origin — центр карточки: наклон не уводит её за рассчитанный прямоугольник
+          it.card.style.left = best[0] - it.card.offsetWidth * (1 - it.k) / 2 + "px";
+          it.card.style.top = best[1] - it.card.offsetHeight * (1 - it.k) / 2 + "px";
+          it.card.style.zIndex = 1 + i;
+          it.card.style.transformOrigin = "50% 50%";
+        });
+      });
+    } else if (layout === "pile") {
+      items.forEach((it, i) => {
+        const [x, y] = it.pos || [(i % 2) * 520 + (i % 3) * 60, i * (spec.pile_dy ?? 170)];
+        it.card.style.left = x + "px";
+        it.card.style.top = y + "px";
+        it.card.style.zIndex = 1 + i;
+        it.card.style.transformOrigin = "0 0";   // scale/rot — «мелко и небрежно»
+      });
+    }
+
+    items.forEach((it, i) => {
+      const { card, at } = it;
+      card.style.opacity = 0;
+      if (stick) {
+        // «шлепок»: падает крупнее и с доворотом, садится с лёгким перелётом
+        S.at(at, spec.slap ?? .32, p => {
+          card.style.opacity = Math.min(1, p * 3);
+          const q = backOut(p);
+          card.style.transform = `rotate(${it.rot + it.spin * (1 - q)}deg) scale(${it.k * (1.35 - .35 * q)})`;
+        }, "linear");
+      } else S.at(at, .45, p => {
+        card.style.opacity = Math.min(1, p * 1.6);
+        const k = layout === "pile" ? it.k : 1, rot = layout === "pile" ? it.rot : 0;
+        card.style.transform = `translateY(${(1 - p) * 26}px) rotate(${rot}deg) scale(${k * (.965 + .035 * p)})`;
+      }, "snap");
+      if (it.likeNum) {
+        // лайки «набегают» уже после появления карточки
+        if (typeof it.likes === "number") S.count(it.likeNum, at + .35, it.likes, { dur: .9 });
+        else { it.likeNum.innerHTML = md(String(it.likes)); }
+      }
+      if (spec.focus ?? !stick) {
+        // прошлые комментарии гаснут, когда приходит новый (в pile — сильнее)
+        const next = items.slice(i + 1).find(o => !(layout !== "pile" && o.reply && o.parent === i));
+        // гасим содержимое, а не подложку: в pile подложка должна оставаться непрозрачной
+        const kids = [...card.children];
+        if (next) S.at(next.at, .35, p => {
+          kids.forEach(k => { k.style.opacity = 1 - (layout === "pile" ? .6 : .5) * p; });
+        });
+      }
+    });
+
+    S.afterLayout(() => {
+      items.forEach((it) => {
+        if (!it.reply || it.parent == null || layout === "pile") return;
+        const pa = S.rect(items[it.parent].av), ch = S.rect(it.av);
+        const x = pa.cx, y0 = pa.b + 6;
+        const tr = S.trace([[x, y0], [x, ch.cy], [ch.x - 8, ch.cy]], { kind: "dim", parent: S.over });
+        const pd = S.pad(ch.x - 8, ch.cy, { r: 7, kind: "accent" });
+        S.draw(tr, it.at - .2, { dur: .3 });
+        S.solder(pd, it.at + .05);
+      });
+    });
+    if (spec.caption) S.rise(S.el("p", { class: "st-cap" }, S.content, md(spec.caption)), S.end + .2);
+  });
+
+  function mulberry32(a) {
+    a = (typeof a === "number" ? a : [...String(a)].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 2654435761), 1)) >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const backOut = p => { const c = 1.6; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
+
+  function plural(n, [one, few, many]) {
+    const a = Math.abs(n) % 100, b = a % 10;
+    if (a > 10 && a < 20) return many;
+    if (b > 1 && b < 5) return few;
+    if (b === 1) return one;
+    return many;
+  }
+
+  // ======================================================================
   // terminal — окно терминала: команда печатается, флаги подсвечиваются с подписью
   // ======================================================================
   R("terminal", (spec) => {

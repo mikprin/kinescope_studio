@@ -6,6 +6,12 @@
     tools/montage/short.py episodes/<id> --still 30  # кадр на 30-й секунде в PNG (проверка вёрстки)
 
 Шоты режутся по кадрам (round(t*fps)), сумма длительностей равна end.
+
+Шот — картинка (`img`, медленный зум) или отрезок видео (`video` + `in`, секунды исходника).
+У видеошота может быть `panel` — видео сцены движка под ним (сплит: сверху видео высотой
+1920 − высота панели, кроп по `crop_y` от верха кадра исходника, снизу панель с её начала).
+Звук всегда из `audio`: для синхрона его склеивают из тех же отрезков заранее.
+`sub_y` — центр строки субтитров (по умолчанию 1250).
 """
 import argparse
 import json
@@ -105,9 +111,28 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             parts = [rf"{{\c{AMBER}}}{x['word'].upper()}{{\c{INK}}}" if xi == wi else x["word"].upper()
                      for xi, x in enumerate(g)]
             pop = r"{\fscx108\fscy108\t(0,90,\fscx100\fscy100)}" if wi == 0 else ""
-            ev.append(f"Dialogue: 0,{ts(a)},{ts(b)},sub,,0,0,0,,{{\\pos(540,1250)}}{pop}"
+            ev.append(f"Dialogue: 0,{ts(a)},{ts(b)},sub,,0,0,0,,{{\\pos(540,{cfg.get('sub_y', 1250)})}}{pop}"
                       + " ".join(parts))
     return head + "\n".join(ev) + "\n"
+
+
+def video_shot(ep, s, n, out):
+    """Отрезок видео (кадр исходника 1080×1920 после поворота) + необязательная панель снизу."""
+    src = ["-ss", f"{s['in']:.4f}", "-i", ep / s["video"]]
+    if "panel" not in s:
+        vf = f"[0:v]fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},format=yuv420p[v]"
+        run(["ffmpeg", "-v", "error", "-y", *src, "-filter_complex", vf, "-map", "[v]", "-frames:v", n,
+             "-an", "-c:v", "libx264", "-crf", "14", "-preset", "medium", out])
+        return out
+    ph = int(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height",
+                             "-of", "csv=p=0", str(ep / s["panel"])], capture_output=True, text=True).stdout.strip())
+    top = H - ph
+    vf = (f"[0:v]fps={FPS},scale={W}:-2,crop={W}:{top}:0:{s.get('crop_y', 0)},setsar=1[t];"
+          f"[1:v]fps={FPS},setsar=1,tpad=stop_mode=clone:stop=3[b];[t][b]vstack,format=yuv420p[v]")
+    run(["ffmpeg", "-v", "error", "-y", *src, "-ss", f"{s.get('panel_in', 0):.4f}", "-i", ep / s["panel"],
+         "-filter_complex", vf, "-map", "[v]", "-frames:v", n, "-an", "-c:v", "libx264", "-crf", "14",
+         "-preset", "medium", out])
+    return out
 
 
 def main():
@@ -135,6 +160,9 @@ def main():
         n = s["frames"]
         z = f"1+{ZOOM}*on/{n}" if s.get("zoom", "in") == "in" else f"{1 + ZOOM}-{ZOOM}*on/{n}"
         out = work / f"{s['id']}.mp4"
+        if "video" in s:
+            clips.append(video_shot(ep, s, n, out))
+            continue
         vf = (f"scale={2 * W}:{2 * H}:force_original_aspect_ratio=increase,crop={2 * W}:{2 * H},"
               f"zoompan=z='{z}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={W}x{H}:fps={FPS},"
               f"format=yuv420p")

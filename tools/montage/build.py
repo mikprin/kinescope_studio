@@ -5,11 +5,22 @@
     tools/montage/build.py episodes/<id> --only s060,s130  # перерендерить отдельные шоты
     tools/montage/build.py episodes/<id> --preview       # 960x540, быстро
 
+Синхронная камера (выпуск снят на камеру, голос писался отдельно):
+    camera: {src: 00_input/cam.MP4, sync: 01_alignment/camera_sync.json}   # sync — tools/montage/camsync.py --edl
+    - {id: s010, t: 0.0, kind: cam}               # кадр камеры точно под голосом, без in
+    - {id: s020, t: 5.2, kind: cam, punch: 1.15}  # на каждом вырезе паузы (джамп-кат) чередовать 1.0 / 1.15
+      zoom: 1.1 — постоянный наезд; focus: [x, y] — центр наезда в долях кадра (по умолчанию 0.5, 0.4)
+
+Вариант звука (например, с подложкой): 02_shots/mix_<имя>.yaml с ключом music: [...] — дорожки добавляются к music
+из shots.yaml, экспорт пишется рядом как <episode>_draft[_preview]_<имя>.mp4; видео то же.
+    tools/montage/build.py episodes/<id> --preview --mix bed --audio-only   # только пересвести звук на готовое видео
+
 Выход: 05_renders/shots/<id>.mp4, 06_edit/export/<episode>_draft.mp4.
 Шоты режутся по кадрам (round(t*fps)), поэтому сумма длительностей точно равна закадру.
 """
 import argparse
 import concurrent.futures as cf
+import datetime
 import hashlib
 import json
 import os
@@ -22,6 +33,7 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 RENDER = REPO / "tools/infographics/render.py"
+SCENE = REPO / "tools/scene/render.py"
 FONT = REPO / "tools/infographics/assets/fonts"
 FPS = 30
 W, H = 1920, 1080
@@ -57,8 +69,10 @@ class Build:
         self.preview = preview
         self.w, self.h = (960, 540) if preview else (W, H)
         self.sd = "shots_preview" if preview else "shots"
-        for d in (self.sd, "stills", "cards", "lowers"):
-            (self.out / d).mkdir(parents=True, exist_ok=True)
+        self.cam = None
+        if "camera" in self.cfg:
+            c = self.cfg["camera"]
+            self.cam = {"src": self.path(c["src"]), **json.loads(self.path(c["sync"]).read_text())}
         shots = self.cfg["shots"]
         end = self.cfg["end"]
         for i, s in enumerate(shots):
@@ -111,7 +125,7 @@ class Build:
              "-i", src, "-filter_complex", vf, "-frames:v", "1", dst])
         return dst
 
-    def card_mov(self, s):
+    def card_stem(self, s):
         base = yaml.safe_load((self.ep / "03_assets/cards" / f"{s['card']}.yaml").read_text())
         defaults = yaml.safe_load((self.ep / "03_assets/cards/_defaults.yaml").read_text()) or {}
         spec = {**defaults, **base}
@@ -121,11 +135,47 @@ class Build:
                 rel = [round(max(0.0, a - s["t"]), 2) for a in s[key]]
                 spec[key] = rel
                 last = max([last] + [r for r in rel if r < s["dur"]])
+            else:  # тайминги из самой спеки (уже относительные)
+                last = max([last] + [r for r in spec.get(key, []) if r < s["dur"]])
         # рендерим только анимацию + запас, остальное держим стоп-кадром
         spec["duration"] = round(min(s["dur"], max(last + 2.5, 4.5)), 2)
         key = h(spec, RUNTIME_HASH)  # правка шаблонов/стиля тоже инвалидирует кэш
+        return spec, f"{s['id']}_{s['card']}_{key}"
+
+    def scene_stem(self, s):
+        """Сцена движка 03_assets/scenes/<имя>.yaml; рендерится не длиннее шота, хвост — стоп-кадр."""
+        spec = yaml.safe_load((self.ep / "03_assets/scenes" / f"{s['scene']}.yaml").read_text())
+        spec["duration"] = round(min(spec.get("duration", s["dur"]), s["dur"]), 2)
+        code = [p.read_bytes() for p in sorted((REPO / "tools/scene").glob("s*/**/*")) if p.suffix in (".js", ".py") and "specs" not in p.parts]
+        key = h(spec, hashlib.sha1(b"".join(code)).hexdigest(), RUNTIME_HASH)
+        return spec, f"{s['scene']}_{key}"
+
+    def scene_mp4(self, s):
+        spec, stem = self.scene_stem(s)
+        d = self.out / "scenes"
+        mp4 = d / "_render" / f"{stem}.mp4"
+        if not mp4.exists():
+            yml = d / f"{stem}.yaml"
+            yml.write_text(yaml.safe_dump(spec, allow_unicode=True, sort_keys=False))
+            run([SCENE, yml, "--mp4", "-o", d / "_render"], cwd=REPO)
+        return mp4
+
+    def lower_stem(self, name):
+        src = self.ep / "03_assets/lowers"
+        key = h((src / f"{name}.yaml").read_text(), (src / "_defaults.yaml").read_text(), RUNTIME_HASH)
+        return f"{name}_{key}"
+
+    def live_cache(self):
+        """Имена (stem) рендеров cards/ и lowers/, которые нужны текущему shots.yaml.
+        Всё остальное в 05_renders/{cards,lowers} — устаревший кэш (tools/episode/clean.py)."""
+        cards = {self.card_stem(s)[1] for s in self.cfg["shots"] if s["kind"] == "card"}
+        lowers = {self.lower_stem(n) for s in self.cfg["shots"] for n, *_ in s.get("lowers", [])}
+        scenes = {self.scene_stem(s)[1] for s in self.cfg["shots"] if s["kind"] == "scene"}
+        return {"cards": cards, "lowers": lowers, "scenes": scenes}
+
+    def card_mov(self, s):
+        spec, stem = self.card_stem(s)
         d = self.out / "cards"
-        stem = f"{s['id']}_{s['card']}_{key}"
         mov = d / "_render" / f"{stem}.mov"
         if not mov.exists():
             yml = d / f"{stem}.yaml"
@@ -136,14 +186,22 @@ class Build:
     def lower_mov(self, name):
         d = self.out / "lowers"
         src = self.ep / "03_assets/lowers"
-        key = h((src / f"{name}.yaml").read_text(), (src / "_defaults.yaml").read_text(), RUNTIME_HASH)
-        stem = f"{name}_{key}"
+        stem = self.lower_stem(name)
         mov = d / "_render" / f"{stem}.mov"
         if not mov.exists():
             shutil.copy(src / f"{name}.yaml", d / f"{stem}.yaml")
             shutil.copy(src / "_defaults.yaml", d / "_defaults.yaml")
             run([RENDER, d / f"{stem}.yaml", "--mov", "-o", d / "_render"], cwd=REPO)
         return mov
+
+    def cam_pieces(self, t0, t1):
+        """Куски камеры под отрезком [t0, t1) чистого закадра: [(cam_start, dur, номер куска)]."""
+        out = []
+        for i, g in enumerate(self.cam["segments"]):
+            a, b = max(t0, g["t"]), min(t1, g["t"] + g["dur"])
+            if b - a > 1e-3:
+                out.append((g["cam"] + (a - g["t"]) * self.cam["a"], b - a, i))
+        return out
 
     # ── шот ────────────────────────────────────────────────────
     def shot(self, s):
@@ -158,6 +216,17 @@ class Build:
             fc.append(f"[0:v]{crop}fps={FPS},setsar=1,split[a][b];"
                       f"[a]scale={w}:-2,crop={w}:{hh},gblur=sigma={40 * w // W},eq=brightness=-0.18:saturation=0.8[bg];"
                       f"[b]scale=-2:{hh}[fg];[bg][fg]overlay=(W-w)/2:0[v0]")
+        elif k == "cam":
+            pieces = self.cam_pieces(s["t"], s["t_end"])
+            fx, fy = s.get("focus", [0.5, 0.4])
+            for j, (c0, d, gi) in enumerate(pieces):
+                inputs += ["-ss", f"{c0:.3f}", "-t", f"{d + 0.05:.3f}", "-i", self.cam["src"]]
+                z = s.get("zoom", 1.0) * (s["punch"] if s.get("punch") and gi % 2 else 1.0)
+                zw, zh = int(w * z) // 2 * 2, int(hh * z) // 2 * 2
+                fc.append(f"[{j}:v]fps={FPS},scale={zw}:{zh},crop={w}:{hh}:{int((zw - w) * fx)}:{int((zh - hh) * fy)},"
+                          f"setsar=1,trim=duration={d:.4f},setpts=PTS-STARTPTS[p{j}]")
+            fc.append("".join(f"[p{j}]" for j in range(len(pieces))) + f"concat=n={len(pieces)}:v=1:a=0,"
+                      f"tpad=stop_mode=clone:stop_duration=1[v0]")
         elif k in ("image", "photo"):
             img = self.still(s["img"]) if k == "image" else self.photo_still(s["img"], s.get("caption", ""))
             z = 0.06 if k == "image" else 0.03
@@ -184,6 +253,9 @@ class Build:
             fc.append(f"[0:v]fps={FPS},scale={w}:{hh},format=yuva420p,"
                       f"tpad=stop_mode=clone:stop_duration={dur + 1:.3f}[c];"
                       f"color=c={PLATE}:s={w}x{hh}:r={FPS}:d={dur + 1:.3f}[pl];[pl][c]overlay=0:0:shortest=1[v0]")
+        elif k == "scene":
+            inputs += ["-i", self.scene_mp4(s)]
+            fc.append(f"[0:v]fps={FPS},scale={w}:{hh},tpad=stop_mode=clone:stop_duration={dur + 1:.3f}[v0]")
         elif k == "black":
             inputs += ["-f", "lavfi", "-t", f"{dur + 1:.3f}", "-i", f"color=c=black:s={w}x{hh}:r={FPS}"]
             fc.append("[0:v]null[v0]")
@@ -215,7 +287,20 @@ class Build:
             raise RuntimeError(f"{s['id']}: {got} кадров вместо {n}")
         return s["id"]
 
-    def build(self, only=None, jobs=4):
+    def build(self, only=None, jobs=4, mix=None, audio_only=False):
+        if mix:
+            extra = yaml.safe_load((self.ep / "02_shots" / f"mix_{mix}.yaml").read_text()) or {}
+            self.cfg["music"] = self.cfg.get("music", []) + extra.get("music", [])
+        silent = self.out / self.sd / "_video.mp4"
+        if not audio_only:
+            self.build_video(only, jobs, silent)
+        elif not silent.exists():
+            raise SystemExit(f"--audio-only: нет {silent}, сначала собрать видео")
+        self.mux(silent, mix)
+
+    def build_video(self, only, jobs, silent):
+        for d in (self.sd, "stills", "cards/_render", "lowers/_render", "scenes/_render"):
+            (self.out / d).mkdir(parents=True, exist_ok=True)
         shots = self.cfg["shots"]
         todo = [s for s in shots if not only or s["id"] in only]
         # карточки и плашки рендерим заранее последовательно (Chromium тяжёлый)
@@ -224,16 +309,21 @@ class Build:
                 self.card_mov(s)
             for name, *_ in s.get("lowers", []):
                 self.lower_mov(name)
+        scenes = {self.scene_stem(s)[1]: s for s in todo if s["kind"] == "scene"}
+        with cf.ThreadPoolExecutor(jobs) as ex:
+            for f in cf.as_completed([ex.submit(self.scene_mp4, s) for s in scenes.values()]):
+                print("▣", f.result().stem, flush=True)
         with cf.ThreadPoolExecutor(jobs) as ex:
             for f in cf.as_completed([ex.submit(self.shot, s) for s in todo]):
                 print("✓", f.result(), flush=True)
         lst = self.out / self.sd / "concat.txt"
         lst.write_text("".join(f"file '{s['id']}.mp4'\n" for s in shots))
+        run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", silent])
+
+    def mux(self, silent, mix=None):
         exp = self.ep / "06_edit/export"
         exp.mkdir(parents=True, exist_ok=True)
-        tag = "_preview" if self.preview else ""
-        silent = self.out / self.sd / "_video.mp4"
-        run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", silent])
+        tag = ("_preview" if self.preview else "") + (f"_{mix}" if mix else "")
         final = exp / f"{self.ep.name}_draft{tag}.mp4"
         end = self.cfg["end"]
         inputs = ["-i", silent, "-i", self.path(self.cfg.get("voiceover", "00_input/voiceover.wav"))]
@@ -242,10 +332,11 @@ class Build:
               f"apad,atrim=end={end:.3f}[vo]"]
         mix = ["[vo]"]
         for j, m in enumerate(self.cfg.get("music", [])):
-            # music: {path, t, in, gain_db, duck_until?, gain_after_db?, ramp?, fade_in, fade_out}
+            # music: {path, t, in, until?, gain_db, duck_until?, gain_after_db?, ramp?, fade_in, fade_out}
+            # until — где дорожка кончается (с fade_out перед ним); по умолчанию end
             # gain_db — уровень под голосом; после duck_until плавно (ramp, с) поднимается до gain_after_db
             inputs += ["-i", self.path(m["path"])]
-            t0, dur = m["t"], end - m["t"]
+            t0, dur = m["t"], m.get("until", end) - m["t"]
             g0, g1 = m.get("gain_db", -22), m.get("gain_after_db", m.get("gain_db", -22))
             tu, rp = m.get("duck_until", end), m.get("ramp", 2.0)
             vol = (f"pow(10,({g0}+({g1}-({g0}))*clip((t-{tu})/{rp},0,1))/20)")
@@ -259,7 +350,32 @@ class Build:
         run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(fc),
              "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k",
              "-movflags", "+faststart", "-t", f"{end:.3f}", final])
+        self.write_meta(final, mix)
         print("→", final)
+
+    def write_meta(self, final, mix=None):
+        """Происхождение экспорта (EPISODE_DATA.md §4): версия кода и какие рендеры карточек/плашек
+        вошли в монтаж. По нему tools/episode/clean.py понимает, какой кэш реально использован."""
+        def git(*a):
+            r = subprocess.run(["git", "-C", REPO, *a], capture_output=True, text=True)
+            return r.stdout.strip() if r.returncode == 0 else None
+        renders = sorted({str(p.relative_to(self.ep)) for s in self.cfg["shots"] for p in
+                          ([self.out / "cards/_render" / f"{self.card_stem(s)[1]}.mov"] if s["kind"] == "card" else [])
+                          + ([self.out / "scenes/_render" / f"{self.scene_stem(s)[1]}.mp4"] if s["kind"] == "scene" else [])
+                          + [self.out / "lowers/_render" / f"{self.lower_stem(n)}.mov" for n, *_ in s.get("lowers", [])]})
+        meta = {
+            "artifact": str(final.relative_to(self.ep)),
+            "step": "montage.build",
+            "params": {"preview": self.preview, "mix": mix},
+            "code": {"commit": git("rev-parse", "HEAD"),
+                     "dirty_tools": bool(git("status", "--porcelain", "--", "tools")),
+                     "runtime_hash": RUNTIME_HASH},
+            "inputs": [{"path": "02_shots/shots.yaml",
+                        "sha256": hashlib.sha256((self.ep / "02_shots/shots.yaml").read_bytes()).hexdigest()}],
+            "renders": renders,
+            "created_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        Path(f"{final}.meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
 
 
 def main():
@@ -268,9 +384,11 @@ def main():
     ap.add_argument("--only")
     ap.add_argument("--preview", action="store_true")
     ap.add_argument("-j", "--jobs", type=int, default=4)
+    ap.add_argument("--mix", help="вариант звука: 02_shots/mix_<имя>.yaml (доп. дорожки music)")
+    ap.add_argument("--audio-only", action="store_true", help="не пересобирать видео, только свести звук")
     a = ap.parse_args()
     b = Build(Path(a.episode).resolve(), a.preview)
-    b.build(set(a.only.split(",")) if a.only else None, a.jobs)
+    b.build(set(a.only.split(",")) if a.only else None, a.jobs, a.mix, a.audio_only)
 
 
 if __name__ == "__main__":

@@ -195,3 +195,36 @@
 .ln-end.tone-accent .ln-val .num { color: var(--accent); }
 .ln-end.tone-dim .ln-val .num { color: var(--ink-2); }
 .ln-note { font-family: var(--mono); font-size: 26px; color: var(--trace); margin-top: 2px; }
+
+/* ---------- comments ---------- */
+.t-comments { justify-content: center; }
+.t-comments.pos-bottom { justify-content: flex-end; }
+.t-comments.pos-top { justify-content: flex-start; }
+.cm-list { display: flex; flex-direction: column; gap: 26px; align-items: flex-start; }
+.t-comments.align-center .cm-list { align-items: center; }
+.t-comments.align-right .cm-list { align-items: flex-end; }
+.cm {
+  display: flex; gap: 26px; align-items: flex-start;
+  background: color-mix(in srgb, var(--bg-deep) 94%, transparent);
+  border: var(--stroke-2) solid var(--trace-dim); border-radius: var(--radius);
+  padding: 26px 40px 26px 28px; max-width: var(--cm-w, 1240px);
+  transform-origin: 0 100%;
+}
+#stage[data-bg="plate"] .cm { background: var(--plate); }
+.cm.cm-reply { margin-left: 112px; }
+.cm.hl { border-color: var(--accent); }
+.cm-av { flex: none; width: 72px; height: 72px; border-radius: 50%; border: var(--stroke-2) solid var(--trace); display: grid; place-items: center; }
+.cm-av .icon * { stroke: var(--ink-2); }
+.cm.hl .cm-av { border-color: var(--accent); }
+.cm-body { min-width: 0; }
+.cm-head { font-family: var(--mono); font-size: 22px; letter-spacing: .12em; text-transform: uppercase; color: var(--trace); margin: 4px 0 10px; white-space: nowrap; }
+.cm-head b { color: var(--ink-2); font-weight: 600; letter-spacing: .04em; text-transform: none; font-size: 24px; margin-right: 14px; }
+.cm-text { font-size: 40px; font-weight: 500; line-height: 1.28; }
+.cm-foot { display: flex; align-items: center; gap: 30px; margin-top: 16px; font-family: var(--mono); font-size: 28px; color: var(--ink-2); }
+.cm-foot span { display: flex; align-items: center; gap: 12px; }
+.cm-foot .icon * { stroke: var(--ink-2); stroke-width: 4.2; }
+.cm-foot .num { font-weight: 600; }
+.cm-pile { position: relative; flex: 1; }
+.cm-pile .cm { position: absolute; width: max-content; }  /* у правого края не сжимается: ширину держит только --cm-w */
+.cm-stickers .cm { max-width: var(--cm-w, 900px); }
+.cm-stickers .cm.hl { border-width: var(--stroke); }

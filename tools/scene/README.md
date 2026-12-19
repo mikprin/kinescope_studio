@@ -91,3 +91,12 @@ recipe: link                      # CPU → змейка → DRAM; params: {seri
 signal: {trace: sig, case: open, height: 7, play: {at: 2, dur: 7.6}, scope: {rect: [x, y, w, h]}}
 spice: {…как выше…}
 ```
+
+## Эксперты MoE (`src/experts.js`)
+
+`experts:` — сетка экспертов одного слоя MoE (по умолчанию 16 × 32), маршрутизатор, общий эксперт
+и Σ. Поток токенов строится по seed до первого кадра: маршрутизация (`route`), тепло по числу вызовов
+(`heat`), кэш «на видеокарте» вокруг самых горячих (`cache`), смена темы (`topics`), «кто под рукой»
+(`prior`). `stats`: `cache_hit` по темам (в кадр не выводится), `cache_churn`. Поля и проверенные
+значения — `skills/own/scene/references/genres.md`, раздел I; примеры —
+`episodes/2026-12-strata-moe/03_assets/scenes/`.

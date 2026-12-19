@@ -76,6 +76,8 @@ def main():
                 print(f"  ngspice: {len(spec['spice']['cases'])} вар. за {time.time() - t0:.1f} с · " + "; ".join(f"{k}: выброс {c['meta']['overshoot_pct']}%, уст. {c['meta']['settle_ns']} нс" for k, c in spec["__sim"]["cases"].items()))
             out = Path(a.out) if a.out else sp.parent / "_render"
             out.mkdir(parents=True, exist_ok=True)
+            W, H = spec.get("size", [1920, 1080])
+            page.set_viewport_size({"width": W, "height": H})
             page.goto((ROOT / "index.html").as_uri())
             try:
                 info = page.evaluate("s => KS.load(s)", spec)
@@ -92,11 +94,12 @@ def main():
             add_lint()
             # контактный лист 4×2; lint — в каждом его моменте (наезды, сборка, развёртка)
             ts = [dur * (i + 1) / 8 for i in range(8)]
-            sheet = Image.new("RGBA", (1920, 1080), (17, 17, 17, 255))
+            sheet = Image.new("RGBA", (W, H), (17, 17, 17, 255))
+            tw, th = W // 4, H // 4
             for i, t in enumerate(ts):
-                im = Image.open(io.BytesIO(shot(t))).convert("RGBA").resize((480, 270))
+                im = Image.open(io.BytesIO(shot(t))).convert("RGBA").resize((tw, th))
                 add_lint()
-                sheet.alpha_composite(im, ((i % 4) * 480, (i // 4) * 270 + 270))
+                sheet.alpha_composite(im, ((i % 4) * tw, (i // 4) * th + th))
             sheet.save(out / f"{sp.stem}.sheet.png")
             lint = dedupe(lint)
             (out / f"{sp.stem}.lint.json").write_text(json.dumps({"lint": lint, "inspect": page.evaluate("() => KS.inspect()")}, ensure_ascii=False, indent=1))

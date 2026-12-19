@@ -5,12 +5,17 @@ import { buildFlat } from "./flat.js";
 import { layoutGraph } from "./layout.js";
 import { dimm } from "./recipes/dimm.js";
 import { link } from "./recipes/link.js";
+import { flyby } from "./recipes/flyby.js";
+import { buildShmoo, buildEcc, buildArray } from "./memory.js";
+import { buildExperts } from "./experts.js";
+import { buildAnalog } from "./analog.js";
 import { makeScope } from "./spice.js";
 import { buildLanes, buildEye } from "./timing.js";
 import { buildLine, buildCompare } from "./spice.js";
 import { clamp01, ease, resample, overlap, rectPoly, coverage, segX, segRect, segPoly } from "./geom.js";
 
-const RECIPES = { dimm, link };
+const RECIPES = { dimm, link, flyby };
+const DATA_SCENES = { shmoo: buildShmoo, ecc: buildEcc, array: buildArray, experts: buildExperts };
 
 function timeline() {
   const tracks = [];
@@ -59,7 +64,7 @@ function buildLabels(root, model, spec, skin, T) {
     const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
     ring.setAttribute("class", "leader-pad" + (L.accent ? " acc" : "")); ring.setAttribute("r", 8);
     svg.appendChild(ring);
-    items.push({ kind: "callout", d, L, ps, path, ring, appear: () => Math.max(...ps.map((p) => p.appear ?? 0)) });
+    items.push({ kind: "callout", d, L, ps, path, ring, appear: () => L.at ?? Math.max(...ps.map((p) => p.appear ?? 0)) });
   }
   for (const t of model.traces) if (t.label) {
     const d = el("div", "lbl edge", ovl, t.label);
@@ -117,7 +122,8 @@ function buildLabels(root, model, spec, skin, T) {
     const obs = obstacles(t, hulls);
     const place = { top: [], bottom: [] };
     for (const it of items) {
-      const a = it.appear(), q = ease.out(clamp01((t - a) / .35));
+      const a = it.appear(), until = it.L?.until;
+      const q = ease.out(clamp01((t - a) / .35)) * (until == null ? 1 : 1 - clamp01((t - until) / .35));
       it.d.style.opacity = q;
       it.vis = q > 0;
       const w = it.w ??= it.d.offsetWidth, h = it.h ??= it.d.offsetHeight;
@@ -145,6 +151,9 @@ function buildLabels(root, model, spec, skin, T) {
     }
     // разнести выноски по горизонтали внутри полосы; порядок подписей = порядок якорей → линии не перехлёстываются
     for (const [side, list] of Object.entries(place)) {
+      // спрятанные выноски не занимают места в полосе
+      for (const it of list.filter((i) => !i.vis)) { it.path.style.opacity = 0; it.ring.style.opacity = 0; }
+      list.splice(0, list.length, ...list.filter((i) => i.vis));
       list.sort((a, b) => a.ax - b.ax);
       let right = 112;
       for (const it of list) { it.x = Math.max(it.ax - it.w / 2, right); right = it.x + it.w + 36; }
@@ -228,7 +237,7 @@ function buildLabels(root, model, spec, skin, T) {
  * (подписи, заголовок, оси и цифры timing/spice, осциллограф). Рамки — по Range, т. е. по самим строкам.
  */
 const OWNER = ".lbl,.tlabel,.tcallout,.tresult,.scene-title,.tref,.tbit,.tclock";
-function textLint(root) {
+function textLint(root, W = 1920, H = 1080) {
   const op = new Map();
   const eff = (e) => {
     if (!e || e === root) return 1;
@@ -258,7 +267,7 @@ function textLint(root) {
   }
   for (const i of items) {
     const A = i.r;
-    if (A[0] < 40 || A[2] > 1880 || A[1] < 30 || A[3] > 1050) push({ rule: "label-offframe", label: i.owner.textContent.trim() });
+    if (A[0] < 40 || A[2] > W - 40 || A[1] < 30 || A[3] > H - 30) push({ rule: "label-offframe", label: i.owner.textContent.trim() });
     const pn = i.e.closest("[data-panel]");
     if (pn) {
       const P = pn.dataset.panel.split(",").map(Number);
@@ -276,6 +285,9 @@ const KS = {
     initColors();
     const stage = document.getElementById("stage");
     stage.innerHTML = "";
+    // размер кадра: по умолчанию 1920×1080; `size: [w, h]` — например, панель шорта 1080×960
+    [this.W, this.H] = spec.size ?? [1920, 1080];
+    for (const e of [document.documentElement, document.body, stage]) { e.style.width = this.W + "px"; e.style.height = this.H + "px"; }
     stage.dataset.bg = spec.bg ?? "plate";
     const T = timeline();
     if (spec.title) {
@@ -286,10 +298,26 @@ const KS = {
     }
     this.duration = spec.duration ?? 4;
     this._T = T;
+    if (spec.analog) {
+      if (!spec.__sim) throw new Error("analog: нет данных симуляции — запускайте через render.py");
+      const r = buildAnalog(stage, spec, T, this.W, this.H);
+      this._skin = { render: () => {} };
+      this._labels = { lint: () => textLint(stage, this.W, this.H), perf: () => 0 };
+      this._model = null; this._stats = r.stats;
+      return { duration: this.duration, parts: 0, traces: 0, stats: r.stats };
+    }
     if (spec.timing || spec.eye || (spec.spice && !spec.recipe && !spec.graph)) {
       if (spec.spice && !spec.__sim) throw new Error("spice: нет данных симуляции — запускайте через render.py");
       const r = spec.spice ? (spec.scene === "compare" ? buildCompare(stage, spec, T) : buildLine(stage, spec, T))
         : spec.timing ? buildLanes(stage, spec, T) : buildEye(stage, spec, T);
+      this._skin = { render: () => {} };
+      this._labels = { lint: () => textLint(stage), perf: () => 0 };
+      this._model = null; this._stats = r.stats;
+      return { duration: this.duration, parts: 0, traces: 0, stats: r.stats };
+    }
+    const kind = Object.keys(DATA_SCENES).find((k) => spec[k]);
+    if (kind) {
+      const r = DATA_SCENES[kind](stage, spec, T);
       this._skin = { render: () => {} };
       this._labels = { lint: () => textLint(stage), perf: () => 0 };
       this._model = null; this._stats = r.stats;

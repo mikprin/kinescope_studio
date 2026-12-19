@@ -76,15 +76,25 @@ export function trainedPhase(ch, N) {
 }
 
 const bitsOf = (s) => (Array.isArray(s) ? s : String(s).replace(/\s/g, "").split("").map(Number));
-const randomBits = (n, seed) => { const r = rng(seed); return Array.from({ length: n }, () => (r() < .5 ? 0 : 1)); };
+export const randomBits = (n, seed) => { const r = rng(seed); return Array.from({ length: n }, () => (r() < .5 ? 0 : 1)); };
 
 /** Сигнал жертвы с помехами. imp: {xtalk: {k, bits|seed, phase}, noise: {sigma, seed}} */
-function impaired(bits, ch, N, imp = {}) {
+export function impaired(bits, ch, N, imp = {}) {
   let v = wave(bits, ch, N);
   if (imp.xtalk) {
     const ab = imp.xtalk.bits ? bitsOf(imp.xtalk.bits) : randomBits(bits.length, imp.xtalk.seed ?? 3);
     const x = xtalk(wave(ab, ch, N, imp.xtalk.phase ?? .45), imp.xtalk.k ?? .3, N);
     v = v.map((s, i) => s + x[i]);
+  }
+  if (imp.dfe) {
+    // DFE: из входа вычитаются «хвосты» уже принятых битов; веса — отсчёты импульсной характеристики
+    // канала в момент чтения. Решения считаются верными (идеальная обратная связь, без размножения ошибок).
+    const c0 = trainedPhase(ch, N), w = Array.from({ length: imp.dfe }, (_, j) => step(c0 + j + 1, ch) - step(c0 + j, ch));
+    v = v.map((s, i) => {
+      const k = Math.floor(i / N - c0 + .5);
+      w.forEach((wj, j) => { const b = bits[k - j - 1]; if (b != null) s -= (b - .5) * wj; });
+      return s;
+    });
   }
   if (imp.noise) { const z = noise(v.length, imp.noise.sigma ?? .03, imp.noise.seed ?? 7, N); v = v.map((s, i) => s + z[i]); }
   return v;
@@ -122,7 +132,7 @@ export function buildLanes(root, spec, T) {
   for (const l of lanes) {
     let v, bits;
     if (l.kind === "strobe") { bits = Array.from({ length: nUI + 2 }, (_, k) => k % 2 ? 1 : 0); v = wave(bits, ch, N, l.phase ?? (skew - t50)).slice(0, nUI * N); }
-    else { bits = bitsOf(l.bits); v = l.sample ? impaired(bits, ch, N, l) : wave(bits, ch, N, l.phase ?? 0); }
+    else { bits = bitsOf(l.bits); v = l.sample ? impaired(bits, ch, N, l) : wave(bits, l.channel ?? ch, N, l.phase ?? 0); }
     const lo = -.35, hi = 1.35;
     const Y = (s) => l.y + l.h * (1 - (s - lo) / (hi - lo));
     const d = "M" + Array.from(v, (s, i) => `${(X0 + i / N * ux).toFixed(1)},${Y(s).toFixed(1)}`).join(" L");

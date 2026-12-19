@@ -423,13 +423,15 @@ library/items/music_sting_system_online/
 | `.wav`, `.png`, `.glb`, `.mov`, `.mp4`, `preview/`, `frames/` | объектное хранилище (MinIO/S3) через DVC или git-annex | Тяжёлое и бинарное |
 | `catalog.sqlite` | не хранится, пересобирается | Производный индекс |
 | `05_renders/*/frames/` | можно удалять после монтажа | Восстанавливаются из `spec.json` + стиль |
+| Кэш рендеров (`05_renders/`, `*_preview.mp4`) | чистится `tools/episode/clean.py --level stale\|cards\|renders` | Пересобирается `tools/montage/build.py`; перед удалением проверяются входы `shots.yaml` |
+| Законченный эпизод | `tools/episode/archive.py create` → `.tar.zst` + манифест с sha256 | Внутри внешние исходники и снимок `tools/`; `restore` распаковывает с проверкой |
 ---
 
 ## 9. Открытые вопросы
 
 - DVC или git-annex для бинарников: решить на прототипе.
 - Где физически живёт `KSTUDIO_DATA`: сейчас `kinescope_studio/kstudio_data/`
-  (в `.gitignore`), бэкапа нет.
+  (в `.gitignore`).
 - Нужна ли версионность `00_input/voiceover.wav` (перезапись дубля) или
   новый дубль = новый файл `voiceover.take2.wav` + ссылка в `episode.yaml`.
 - Формат мастера рендера: PNG-последовательность или сразу ProRes. Зависит

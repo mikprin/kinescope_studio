@@ -82,7 +82,7 @@ def plan(ep: Path, level: str) -> list[tuple[str, Path]]:
             if f.name.split(".")[0] not in keep:
                 out.append((f"{kind}: устаревший хэш", f))
 
-    for p in [r / "shots_preview", r / "shots/_video.mp4", *r.glob("short/still_*.png")]:
+    for p in [r / "shots_preview", r / "shots/_video.mp4", *r.glob("short/still_*.png"), *r.glob("shorts/*/still_*.png")]:
         if p.exists():
             out.append(("превью / промежуточное", p))
     exp = ep / EXPORT

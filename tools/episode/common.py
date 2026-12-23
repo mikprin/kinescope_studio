@@ -81,11 +81,18 @@ def inputs(ep: Path) -> list[Ref]:
             for name, *_ in s.get("lowers") or []:
                 r = f"03_assets/lowers/{name}.yaml"
                 refs.append(Ref("lower", r, ep / r))
-    f = ep / SHORT
-    if f.exists():
+    for f in [ep / SHORT, *sorted(ep.glob("shorts/*/short.yaml"))]:
+        if not f.exists():
+            continue
         cfg = yaml.safe_load(f.read_text()) or {}
         for s in cfg.get("shots") or []:
-            refs.append(Ref("short-img", s["img"], resolve(ep, s["img"])))
+            for key in ("img", "video", "panel"):
+                if s.get(key):
+                    refs.append(Ref(f"short-{key}", s[key], resolve(ep, s[key])))
+        for m in cfg.get("music") or []:
+            refs.append(Ref("short-music", m["path"], resolve(ep, m["path"])))
+        if cfg.get("voice"):
+            refs.append(Ref("short-voice", cfg["voice"]["src"], resolve(ep, cfg["voice"]["src"])))
         for key, role in (("audio", "short-audio"), ("words", "short-words")):
             if cfg.get(key):
                 refs.append(Ref(role, cfg[key], resolve(ep, cfg[key])))

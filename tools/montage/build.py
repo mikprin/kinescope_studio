@@ -116,11 +116,13 @@ class Build:
             return dst
         src = self.still(name)
         cap = caption.replace(":", r"\:").replace("'", "’")
-        vf = (f"[1:v]scale=900:820:force_original_aspect_ratio=decrease,format=rgba[i];"
-              f"color=c=white:s=1000x860[wb];[wb][i]overlay=(W-w)/2:(H-h)/2[p];"
-              f"[0:v][p]overlay=(W-w)/2:70,"
-              f"drawtext=fontfile='{font_file()}':text='{cap}':fontcolor=0xF1EEE8:fontsize=46:"
-              f"x=(w-text_w)/2:y=965")
+        # белая подложка 1000×860; у вертикальных фото — по ширине фото (+50 px с боков)
+        vf = (f"[1:v]scale=900:820:force_original_aspect_ratio=decrease,format=rgba,"
+              f"pad=w=iw+100:h=860:x=(ow-iw)/2:y=(oh-ih)/2:color=white[p];"
+              f"[0:v][p]overlay=(W-w)/2:70")
+        if cap:  # без подписи — когда имя уже на плашке (lowers)
+            vf += (f",drawtext=fontfile='{font_file()}':text='{cap}':fontcolor=0xF1EEE8:fontsize=46:"
+                   f"x=(w-text_w)/2:y=965")
         run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={PLATE}:s={W}x{H}:d=1",
              "-i", src, "-filter_complex", vf, "-frames:v", "1", dst])
         return dst
@@ -144,8 +146,13 @@ class Build:
 
     def scene_stem(self, s):
         """Сцена движка 03_assets/scenes/<имя>.yaml; рендерится не длиннее шота, хвост — стоп-кадр."""
-        spec = yaml.safe_load((self.ep / "03_assets/scenes" / f"{s['scene']}.yaml").read_text())
+        sdir = self.ep / "03_assets/scenes"
+        spec = yaml.safe_load((sdir / f"{s['scene']}.yaml").read_text())
         spec["duration"] = round(min(spec.get("duration", s["dur"]), s["dur"]), 2)
+        # копия спеки рендерится из 05_renders/scenes: относительный путь модели считаем от 03_assets/scenes
+        src = (spec.get("model") or {}).get("src")
+        if src and not Path(src).is_absolute() and (sdir / src).exists():
+            spec["model"]["src"] = str((sdir / src).resolve())
         code = [p.read_bytes() for p in sorted((REPO / "tools/scene").glob("s*/**/*")) if p.suffix in (".js", ".py") and "specs" not in p.parts]
         key = h(spec, hashlib.sha1(b"".join(code)).hexdigest(), RUNTIME_HASH)
         return spec, f"{s['scene']}_{key}"
@@ -211,9 +218,11 @@ class Build:
         k = s["kind"]
         if k == "clip":
             src = self.path(self.cfg["sources"][s["src"]])
-            inputs += ["-ss", str(s["in"]), "-t", f"{dur + 1:.3f}", "-i", src]
+            sp = s.get("speed", 1.0)  # 0.5 — замедление вдвое (кадры 60p не теряются)
+            inputs += ["-ss", str(s["in"]), "-t", f"{dur * sp + 1:.3f}", "-i", src]
             crop = f"crop={s['crop']}," if s.get("crop") else ""  # "w:h:x:y" — например, срезать поля записи экрана
-            fc.append(f"[0:v]{crop}fps={FPS},setsar=1,split[a][b];"
+            slow = f"setpts=PTS/{sp},tpad=stop_mode=clone:stop_duration=2," if sp != 1.0 else "tpad=stop_mode=clone:stop_duration=2,"
+            fc.append(f"[0:v]{crop}{slow}fps={FPS},setsar=1,split[a][b];"
                       f"[a]scale={w}:-2,crop={w}:{hh},gblur=sigma={40 * w // W},eq=brightness=-0.18:saturation=0.8[bg];"
                       f"[b]scale=-2:{hh}[fg];[bg][fg]overlay=(W-w)/2:0[v0]")
         elif k == "cam":

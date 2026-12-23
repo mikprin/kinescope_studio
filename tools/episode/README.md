@@ -35,6 +35,7 @@ tools/episode/clean.py episodes/<id> --level cards --yes    # удалить
 tools/montage/build.py episodes/<id>             # все шоты; недостающие карточки перерендерятся
 tools/montage/build.py episodes/<id> --only s060 # одна карточка/шот
 tools/montage/short.py episodes/<id>             # шорт, если был
+tools/montage/short.py episodes/<id> <NN_slug>   # шорты эпизода из shorts/
 ```
 
 **Защита.** Перед `cards` и `renders` скрипт проверяет, что на месте все файлы, на которые
@@ -82,7 +83,7 @@ tools/episode/archive.py restore <архив>.tar.zst --put-external      # + в
 **Что внутри** (`<id>/` в tar):
 - каталог эпизода без восстановимого кэша (что исключено, зависит от `--renders`, см. ниже);
 - `_archive/external/` — файлы вне эпизода, на которые ссылается монтаж: записи OBS
-  (`~/Videos/obs`), видео с телефона (`~/pixel10sync`), треки из `kstudio_data/library`;
+  (`~/Videos/obs`), видео с телефона (`/mnt/file_store/VideoStock`), треки из `kstudio_data/library`;
 - `_archive/code/` — снимок `tools/` и `scripts/` рабочего дерева, включая незакоммиченное:
   карточки рисуются этими шаблонами;
 - `_archive/ARCHIVE.json` — манифест: размер и sha256 каждого файла, откуда взят каждый внешний

@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Обложка в ленте — внутренний A/B</title>
+<!--
+  Подставляет варианты обложки в скриншот ленты YouTube. Всё локально, в браузере: файлы никуда не уходят.
+  Открыть: xdg-open tools/publish/feed_preview.html
+  1) Лента: Ctrl+V скриншота, перетащить файл на холст или кнопка «Скриншот ленты».
+  2) Варианты: кнопка «Папка» (берёт thumb_*.png рекурсивно, без *_small) или «Файлы», или перетащить на список.
+  3) Клик по обложке в ленте — слот найден по краям; Shift+drag — нарисовать слот вручную; ПКМ — удалить слот.
+  ←/→ или 1–9 — вариант в активном слоте, C — все варианты рядом, F — флеш-тест, E — PNG, Del — удалить слот.
+-->
+<style>
+  :root { --bg:#0f0f0f; --panel:#181818; --line:#2c2c2c; --fg:#eee; --dim:#9a9a9a; --acc:#ffb23f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.4 system-ui, sans-serif; display:flex; height:100vh; overflow:hidden; }
+  aside { width:320px; flex:none; background:var(--panel); border-right:1px solid var(--line); overflow-y:auto; padding:12px 14px 40px; }
+  main { flex:1; overflow:auto; position:relative; display:flex; align-items:flex-start; justify-content:center; padding:16px; }
+  h1 { font-size:15px; margin:0 0 10px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:18px 0 8px; font-weight:600; }
+  button, select, input[type=text], input[type=number] { background:#262626; color:var(--fg); border:1px solid #3a3a3a; border-radius:6px; padding:5px 9px; font:inherit; }
+  button { cursor:pointer; } button:hover { border-color:#666; }
+  button.on { border-color:var(--acc); color:var(--acc); }
+  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:4px 0; }
+  .row label { color:var(--dim); font-size:12px; }
+  input[type=text] { width:100%; }
+  .hint { color:var(--dim); font-size:12px; }
+  kbd { background:#2a2a2a; border:1px solid #444; border-radius:4px; padding:0 4px; font-size:11px; }
+  #variants { display:grid; grid-template-columns:1fr 1fr; gap:8px; min-height:60px; border:1px dashed #333; border-radius:8px; padding:6px; }
+  #variants.drag { border-color:var(--acc); }
+  .var { cursor:pointer; border:2px solid transparent; border-radius:6px; overflow:hidden; background:#111; position:relative; }
+  .var.sel { border-color:var(--acc); }
+  .var img { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; }
+  .var .n { font-size:11px; padding:2px 4px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .var .k { position:absolute; left:3px; top:3px; background:#000c; color:var(--acc); font-size:11px; padding:0 4px; border-radius:3px; }
+  #stage { position:relative; }
+  #cv { display:block; max-width:none; box-shadow:0 0 0 1px #222; cursor:crosshair; }
+  #empty { color:var(--dim); text-align:center; margin-top:18vh; line-height:2; }
+  .ov { position:fixed; inset:0; background:#0f0f0f; z-index:10; display:none; overflow:auto; padding:20px; }
+  .ov.show { display:block; }
+  .ov .bar { display:flex; gap:8px; align-items:center; margin-bottom:14px; position:sticky; top:0; background:#0f0f0f; padding:6px 0; z-index:1; }
+  #grid { display:grid; gap:18px; }
+  #grid figure { margin:0; } #grid canvas { width:100%; display:block; border-radius:6px; cursor:zoom-in; }
+  #grid figcaption { color:var(--acc); font-size:13px; margin-top:4px; }
+  #flash { background:#000; display:none; align-items:center; justify-content:center; flex-direction:column; }
+  #flash.show { display:flex; }
+  #flash canvas { max-width:96vw; max-height:88vh; }
+  #flashMsg { color:#ddd; font-size:20px; margin-top:16px; text-align:center; }
+  #toast { position:fixed; bottom:14px; left:50%; transform:translateX(-50%); background:#262626; border:1px solid #444; padding:6px 14px; border-radius:6px; display:none; z-index:20; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Обложка в ленте</h1>
+
+  <h2>1 · Лента</h2>
+  <div class="row">
+    <button id="bFeed">Скриншот ленты</button>
+    <input id="iFeed" type="file" accept="image/*" hidden>
+  </div>
+  <div class="hint">Или <kbd>Ctrl</kbd>+<kbd>V</kbd> / перетащить на холст.</div>
+
+  <h2>2 · Варианты</h2>
+  <div class="row">
+    <button id="bDir">Папка</button><button id="bFiles">Файлы</button><button id="bClearV">Очистить</button>
+    <input id="iDir" type="file" webkitdirectory multiple hidden>
+    <input id="iFiles" type="file" accept="image/*" multiple hidden>
+  </div>
+  <div class="hint" style="margin-bottom:6px">Из папки берутся <code>thumb_*.png</code> (и в подпапках), без <code>_small</code>. Если таких нет — все картинки.</div>
+  <div id="variants"><div class="hint" style="grid-column:1/3;text-align:center;padding:14px 0">перетащите сюда файлы или папку</div></div>
+
+  <h2>3 · Слоты</h2>
+  <div class="row">
+    <button id="bAuto">Найти все обложки</button><button id="bClearS">Убрать слоты</button>
+  </div>
+  <div class="row"><label><input id="cOutline" type="checkbox" checked> показывать рамки</label></div>
+  <div class="hint">Клик по обложке — слот. <kbd>Shift</kbd>+тащить — вручную. ПКМ — удалить. <kbd>←</kbd><kbd>→</kbd>, <kbd>1</kbd>–<kbd>9</kbd> — вариант в активном слоте. <kbd>0</kbd> — вернуть оригинал.</div>
+
+  <h2>4 · Карточка видео</h2>
+  <div class="row"><label><input id="cTitle" type="checkbox"> заменить заголовок и канал</label></div>
+  <div class="row"><input id="tTitle" type="text" placeholder="Заголовок"></div>
+  <div class="row"><input id="tChannel" type="text" placeholder="Канал"></div>
+  <div class="row"><input id="tMeta" type="text" placeholder="12 тыс. просмотров • 2 дня назад"></div>
+  <div class="row">
+    <label>макет</label>
+    <select id="sLayout"><option value="grid">сетка (снизу, с аватаром)</option><option value="list">список (справа)</option></select>
+  </div>
+  <div class="row"><label>аватар</label><button id="bAva">Файл…</button><input id="iAva" type="file" accept="image/*" hidden><span id="avaName" class="hint"></span></div>
+  <div class="row"><label>длительность</label><input id="tDur" type="text" style="width:80px" placeholder="6:24"></div>
+
+  <h2>5 · Вид</h2>
+  <div class="row">
+    <label>масштаб</label>
+    <select id="sZoom"><option value="fit">по ширине</option><option value="1">100%</option><option value="0.5">50%</option><option value="0.33">33% (≈ телефон)</option></select>
+  </div>
+  <div class="row"><label>скругление, % ширины</label><input id="nRad" type="number" step="0.1" min="0" max="10" value="2.8" style="width:70px"></div>
+
+  <h2>6 · Сравнить</h2>
+  <div class="row">
+    <button id="bCompare">Все варианты <kbd>C</kbd></button>
+    <button id="bShuffle">Перемешать <kbd>S</kbd></button>
+  </div>
+  <div class="row">
+    <button id="bFlash">Флеш-тест <kbd>F</kbd></button>
+    <label>мс</label><input id="nFlash" type="number" value="1500" step="250" min="250" style="width:80px">
+  </div>
+  <div class="row"><button id="bExport">PNG <kbd>E</kbd></button><button id="bExportAll">PNG всех вариантов</button></div>
+  <div class="hint">«Перемешать» кладёт разные варианты в случайные слоты. Флеш-тест: лента на N мс с вариантом в случайном слоте, потом вопрос «что заметил?».</div>
+</aside>
+
+<main id="main">
+  <div id="empty">Вставьте скриншот ленты (<kbd>Ctrl</kbd>+<kbd>V</kbd>) или перетащите файл сюда.<br>Затем загрузите варианты обложки и кликните по любой обложке в ленте.</div>
+  <div id="stage" hidden><canvas id="cv"></canvas></div>
+</main>
+
+<div id="cmp" class="ov">
+  <div class="bar">
+    <button id="bCmpClose">Закрыть <kbd>Esc</kbd></button>
+    <label class="hint">в ряд</label><select id="sCols"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
+    <label class="hint"><input id="cCrop" type="checkbox" checked> только окрестность слота</label>
+  </div>
+  <div id="grid"></div>
+</div>
+
+<div id="flash" class="ov"><canvas id="fcv"></canvas><div id="flashMsg"></div></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const S = {
+  feed: null,         // {img, W, H, px: Uint8ClampedArray, bg:[r,g,b]}
+  slots: [],          // {x,y,w,h, v: index|null}
+  variants: [],       // {name, img}
+  active: -1,
+  ava: null,
+};
+const TOL = 4;        // фон ленты #0f0f0f против чёрного #000 в обложке — различаем по 4 единицам
+
+/* ---------- загрузка ---------- */
+function loadImg(src) {
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
+}
+async function fileToImg(f) { return loadImg(URL.createObjectURL(f)); }
+
+async function setFeed(file) {
+  const img = await fileToImg(file);
+  const W = img.naturalWidth, H = img.naturalHeight;
+  const c = new OffscreenCanvas(W, H), x = c.getContext("2d");
+  x.drawImage(img, 0, 0);
+  const px = x.getImageData(0, 0, W, H).data;
+  S.feed = { img, W, H, px, bg: guessBg(px, W, H) };
+  S.slots = []; S.active = -1;
+  $("empty").hidden = true; $("stage").hidden = false;
+  applyZoom(); render();
+  toast(`Лента ${W}×${H}, фон rgb(${S.feed.bg.join(",")}). Кликните по обложке или «Найти все».`);
+}
+
+function guessBg(px, W, H) {
+  const m = new Map(); let best = 0, key = 0;
+  for (let i = 0; i < W * H; i += 7) {
+    const k = (px[i * 4] << 16) | (px[i * 4 + 1] << 8) | px[i * 4 + 2];
+    const n = (m.get(k) || 0) + 1; m.set(k, n);
+    if (n > best) { best = n; key = k; }
+  }
+  return [key >> 16, (key >> 8) & 255, key & 255];
+}
+
+const IMG_RE = /\.(png|jpe?g|webp|avif)$/i;
+async function addVariantFiles(files) {
+  files = files.filter(f => IMG_RE.test(f.name));
+  const path = f => f.webkitRelativePath || f._path || f.name;
+  const thumbs = files.filter(f => /^thumb_/i.test(f.name) && !/_small\./i.test(f.name));
+  const use = thumbs.length ? thumbs : files.filter(f => !/_small\./i.test(f.name));
+  use.sort((a, b) => path(a).localeCompare(path(b), undefined, { numeric: true }));
+  for (const f of use) {
+    const img = await fileToImg(f);
+    const p = path(f).split("/");
+    const name = (p.length > 2 ? p.slice(-2).join("/") : p[p.length - 1]).replace(/\.\w+$/, "").replace(/(^|\/)thumb_/, "$1");
+    S.variants.push({ name, img });
+  }
+  drawVariantList();
+  if (S.active < 0 && S.slots.length) S.active = 0;
+  render();
+  toast(`Вариантов: ${S.variants.length}`);
+}
+
+async function entryFiles(entry, pre = "") {
+  if (entry.isFile) return new Promise(r => entry.file(f => { f._path = pre + f.name; r([f]); }, () => r([])));
+  if (!entry.isDirectory) return [];
+  const rd = entry.createReader(); let all = [], batch;
+  do { batch = await new Promise(r => rd.readEntries(r, () => r([]))); all = all.concat(batch); } while (batch.length);
+  const out = [];
+  for (const e of all) out.push(...await entryFiles(e, pre + entry.name + "/"));
+  return out;
+}
+async function dropFiles(ev) {
+  const items = [...(ev.dataTransfer.items || [])].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (items.length) { const out = []; for (const e of items) out.push(...await entryFiles(e)); return out; }
+  return [...ev.dataTransfer.files];
+}
+
+/* ---------- поиск обложки по краям ---------- */
+function isBg(x, y) {
+  const f = S.feed, i = (y * f.W + x) * 4, b = f.bg, p = f.px;
+  return Math.abs(p[i] - b[0]) <= TOL && Math.abs(p[i + 1] - b[1]) <= TOL && Math.abs(p[i + 2] - b[2]) <= TOL;
+}
+function rowBg(y, x0, x1) { let n = 0; for (let x = x0; x <= x1; x++) n += isBg(x, y); return n / (x1 - x0 + 1); }
+function colBg(x, y0, y1) { let n = 0; for (let y = y0; y <= y1; y++) n += isBg(x, y); return n / (y1 - y0 + 1); }
+
+// Растим прямоугольник от точки, пока строка/столбец за краем не станет фоном почти целиком.
+function detectAt(px, py) {
+  const { W, H } = S.feed, FULL = 0.985;
+  let x0 = Math.max(0, px - 2), x1 = Math.min(W - 1, px + 2), y0 = Math.max(0, py - 2), y1 = Math.min(H - 1, py + 2);
+  for (let guard = 0; guard < 8000; guard++) {
+    let ch = false;
+    if (x0 > 0 && colBg(x0 - 1, y0, y1) < FULL) { x0--; ch = true; }
+    if (x1 < W - 1 && colBg(x1 + 1, y0, y1) < FULL) { x1++; ch = true; }
+    if (y0 > 0 && rowBg(y0 - 1, x0, x1) < FULL) { y0--; ch = true; }
+    if (y1 < H - 1 && rowBg(y1 + 1, x0, x1) < FULL) { y1++; ch = true; }
+    if (!ch) break;
+  }
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+const isThumbLike = r => r.w >= 90 && r.h >= 50 && r.w / r.h > 1.6 && r.w / r.h < 1.95;
+const inside = (r, x, y) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+function iou(a, b) {
+  const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+  const iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  const i = ix * iy; return i / (a.w * a.h + b.w * b.h - i);
+}
+
+function addSlotAt(x, y) {
+  const r = detectAt(x, y);
+  if (r.w < 40 || r.h < 24) { toast("Тут фон — кликните внутрь обложки"); return; }
+  if (!isThumbLike(r)) toast(`Нашёл ${r.w}×${r.h} (не 16:9) — проверьте рамку или нарисуйте Shift+drag`);
+  pushSlot(r);
+}
+function pushSlot(r) {
+  const dup = S.slots.findIndex(s => iou(s, r) > 0.6);
+  if (dup >= 0) { S.active = dup; render(); return; }
+  const v = S.variants.length ? (selVariant() ?? 0) : null;
+  S.slots.push({ ...r, v }); S.active = S.slots.length - 1;
+  render(); drawVariantList();
+}
+function autoDetect() {
+  if (!S.feed) return;
+  const { W, H } = S.feed, step = Math.max(24, Math.round(Math.min(W, H) / 30));
+  const found = [];
+  for (let y = step / 2 | 0; y < H; y += step)
+    for (let x = step / 2 | 0; x < W; x += step) {
+      if (isBg(x, y) || found.some(r => inside(r, x, y))) continue;
+      const r = detectAt(x, y);
+      if (isThumbLike(r) && !found.some(f => iou(f, r) > 0.5)) found.push(r);
+    }
+  if (!found.length) { toast("Обложек 16:9 не нашлось — кликайте по ним вручную"); return; }
+  const ws = found.map(r => r.w).sort((a, b) => a - b), med = ws[ws.length >> 1];
+  const keep = found.filter(r => Math.abs(r.w - med) / med < 0.15).sort((a, b) => a.y - b.y || a.x - b.x);
+  for (const r of keep) if (!S.slots.some(s => iou(s, r) > 0.6)) S.slots.push({ ...r, v: null });
+  if (S.active < 0) S.active = 0;
+  render();
+  toast(`Найдено обложек: ${keep.length}. Активный слот — оранжевый; выберите вариант в списке.`);
+}
+
+/* ---------- отрисовка ---------- */
+function luminance(c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+
+function drawCover(ctx, img, x, y, w, h) {
+  const iw = img.naturalWidth, ih = img.naturalHeight, s = Math.max(w / iw, h / ih);
+  const sw = w / s, sh = h / s;
+  ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h);
+}
+
+function wrap(ctx, text, maxW, maxLines) {
+  const words = text.split(/\s+/).filter(Boolean), lines = []; let cur = "";
+  for (let i = 0; i < words.length; i++) {
+    const t = cur ? cur + " " + words[i] : words[i];
+    if (ctx.measureText(t).width <= maxW || !cur) { cur = t; continue; }
+    lines.push(cur); cur = words[i];
+    if (lines.length === maxLines) { cur = ""; lines[maxLines - 1] = ellip(ctx, lines[maxLines - 1] + " " + words.slice(i).join(" "), maxW); break; }
+  }
+  if (cur) lines.push(ellip(ctx, cur, maxW));
+  return lines.slice(0, maxLines);
+}
+function ellip(ctx, s, maxW) {
+  if (ctx.measureText(s).width <= maxW) return s;
+  while (s.length > 1 && ctx.measureText(s + "…").width > maxW) s = s.slice(0, -1);
+  return s.trimEnd() + "…";
+}
+
+// Строки текста в области: пробеги строк с «чернилами» (не фон). Возвращает [{y0,y1}].
+function inkRuns(x0, x1, y0, y1) {
+  const runs = []; let cur = null;
+  for (let y = y0; y <= y1; y++) {
+    const ink = rowBg(y, x0, x1) < 0.999;
+    if (ink) { if (!cur) cur = { y0: y, y1: y }; else cur.y1 = y; }
+    else if (cur) { runs.push(cur); cur = null; }
+  }
+  if (cur) runs.push(cur);
+  return runs;
+}
+function inkCols(x0, x1, y0, y1) {          // пробеги столбцов с чернилами в полосе строк
+  const runs = []; let cur = null;
+  for (let x = x0; x <= x1; x++) {
+    const ink = colBg(x, y0, y1) < 0.999;
+    if (ink) { if (!cur) cur = { x0: x, x1: x }; else cur.x1 = x; }
+    else if (cur) { runs.push(cur); cur = null; }
+  }
+  if (cur) runs.push(cur);
+  return runs;
+}
+
+// Меряем оригинальную подпись под обложкой: где она, каким кеглем, есть ли аватар. Кегль у YouTube
+// не зависит от ширины обложки, поэтому берём его со скриншота, а не из пропорций.
+function measureCard(s, layout) {
+  const { W, H } = S.feed, w = s.w;
+  if (layout === "list") {
+    const x0 = Math.min(W - 1, s.x + s.w + 2), x1 = Math.min(W - 1, s.x + s.w + Math.round(w * 1.9));
+    const runs = inkRuns(x0, x1, s.y, Math.min(H - 1, s.y + s.h)).filter(r => r.y1 - r.y0 >= 4);
+    if (!runs.length) return null;
+    const r1 = runs[0], fs = (r1.y1 - r1.y0 + 1) / 0.9;
+    const cols = inkCols(x0, x1, r1.y0, r1.y1), tx = cols.length ? cols[0].x0 : x0 + w * 0.04;
+    const all = inkCols(tx, x1, s.y, Math.min(H - 1, s.y + s.h)), xr = all.length ? all[all.length - 1].x1 : x1;
+    return { layout, fs, tx, ty: r1.y0 - fs * 0.12, pitch: fs * 1.3,
+             box: { x: tx - 4, y: s.y, w: Math.min(W, xr + 6) - (tx - 4), h: s.h } };
+  }
+  const y0 = s.y + s.h + 1;
+  let lim = Math.min(H - 1, s.y + s.h + Math.round(w * 0.5));
+  for (const o of S.slots)                                   // не залезать в обложку следующего ряда
+    if (o !== s && o.y > s.y + s.h && o.x < s.x + s.w && o.x + o.w > s.x) lim = Math.min(lim, o.y - 3);
+  const xa = s.x + Math.round(w * 0.15), xb = Math.min(W - 1, s.x + s.w);
+  const gapMin = Math.max(6, Math.round(w * 0.04));
+  const runs = []; for (const r of inkRuns(xa, xb, y0, lim)) {          // до первой большой паузы — следующий ряд ленты
+    if (runs.length && r.y0 - runs[runs.length - 1].y1 > gapMin * 2.5) break;
+    if (runs.length && r.y1 - r.y0 > (runs[0].y1 - runs[0].y0) * 3) break;  // высокий блок — уже не текст
+    runs.push(r);
+  }
+  const big = runs.filter(r => r.y1 - r.y0 >= 3);
+  if (!big.length) return null;
+  const r1 = big[0], fs = (r1.y1 - r1.y0 + 1) / 0.9;
+  const pitch = big[1] && big[1].y0 - r1.y0 < fs * 2 ? big[1].y0 - r1.y0 : fs * 1.38;
+  // аватар — первый кластер у левого края в строке заголовка
+  const cols = inkCols(Math.max(0, s.x - 2), xb, r1.y0, Math.min(H - 1, r1.y0 + Math.round(fs * 2)));
+  let tx = s.x, ava = null;
+  if (cols.length) {
+    const c0 = cols[0];
+    if (c0.x0 <= s.x + w * 0.03 && c0.x1 - c0.x0 < w * 0.16 && cols[1]) {
+      const d = c0.x1 - c0.x0 + 1; ava = { x: c0.x0, y: r1.y0 - d * 0.1, d };
+      tx = cols.find(c => c.x0 > c0.x1 + 2).x0;
+    } else tx = c0.x0;
+  }
+  const last = runs[runs.length - 1];
+  return { layout, fs, tx, ty: r1.y0 - fs * 0.12, pitch, ava,
+           box: { x: Math.max(0, s.x - 2), y: y0, w: xb - s.x + 4, h: last.y1 + 3 - y0 } };
+}
+
+function drawCard(ctx, s) {
+  const f = S.feed, layout = $("sLayout").value, light = luminance(f.bg) > 128;
+  const cTitle = light ? "#0f0f0f" : "#f1f1f1", cDim = light ? "#606060" : "#aaaaaa";
+  const title = $("tTitle").value.trim(), chan = $("tChannel").value.trim(), meta = $("tMeta").value.trim();
+  const font = 'Roboto, "YouTube Sans", Arial, sans-serif';
+  const m = measureCard(s, layout) || {   // не нашли подпись — разумные значения для 1× скриншота
+    layout, fs: 16, pitch: 22, tx: s.x + (layout === "list" ? s.w + 16 : 48), ty: layout === "list" ? s.y : s.y + s.h + 12,
+    ava: layout === "grid" ? { x: s.x, y: s.y + s.h + 12, d: 36 } : null,
+    box: layout === "list" ? { x: s.x + s.w + 8, y: s.y, w: s.w * 1.5, h: s.h } : { x: s.x, y: s.y + s.h + 1, w: s.w, h: 90 } };
+  ctx.save();
+  ctx.fillStyle = `rgb(${f.bg.join(",")})`; ctx.fillRect(m.box.x, m.box.y, m.box.w, m.box.h);
+  ctx.textBaseline = "top";
+  const maxW = m.box.x + m.box.w - m.tx - m.fs * 1.6, fs = m.fs, ms = fs * 0.86;
+  ctx.font = `${layout === "list" ? 400 : 500} ${fs}px ${font}`; ctx.fillStyle = cTitle;
+  const L = wrap(ctx, title || " ", maxW, 2);
+  L.forEach((l, i) => ctx.fillText(l, m.tx, m.ty + i * m.pitch));
+  ctx.font = `400 ${ms}px ${font}`; ctx.fillStyle = cDim;
+  let yy = m.ty + L.length * m.pitch + fs * 0.2;
+  if (layout === "grid") {
+    if (m.ava) drawAvatar(ctx, m.ava.x, m.ava.y, m.ava.d, chan);
+    if (chan) { ctx.fillText(ellip(ctx, chan, maxW), m.tx, yy); yy += ms * 1.45; }
+    if (meta) ctx.fillText(ellip(ctx, meta, maxW), m.tx, yy);
+    ctx.fillStyle = cTitle;                                  // «⋮» справа, как у соседей
+    const kx = m.box.x + m.box.w - fs * 0.9, r = Math.max(1, fs * 0.11);
+    for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(kx, m.ty + fs * 0.25 + k * fs * 0.32, r, 0, Math.PI * 2); ctx.fill(); }
+  } else {
+    if (meta) { ctx.fillText(ellip(ctx, meta, maxW), m.tx, yy); yy += ms * 1.9; }
+    if (chan) { const a = ms * 1.8; drawAvatar(ctx, m.tx, yy - ms * 0.4, a, chan); ctx.fillText(ellip(ctx, chan, maxW - a), m.tx + a + ms * 0.5, yy); }
+  }
+  ctx.restore();
+}
+function drawAvatar(ctx, x, y, d, chan) {
+  ctx.save(); ctx.beginPath(); ctx.arc(x + d / 2, y + d / 2, d / 2, 0, Math.PI * 2); ctx.clip();
+  if (S.ava) drawCover(ctx, S.ava, x, y, d, d);
+  else { ctx.fillStyle = "#c05a2a"; ctx.fillRect(x, y, d, d); ctx.fillStyle = "#fff"; ctx.font = `600 ${d * 0.5}px Arial`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText((chan || "?")[0].toUpperCase(), x + d / 2, y + d / 2 + d * 0.03); }
+  ctx.restore();
+}
+function drawBadge(ctx, s, text) {
+  const w = s.w, fs = Math.max(9, w * 0.034), padX = fs * 0.35, padY = fs * 0.15, m = w * 0.022;
+  ctx.save(); ctx.font = `500 ${fs}px Roboto, Arial, sans-serif`; ctx.textBaseline = "middle";
+  const tw = ctx.measureText(text).width, bw = tw + padX * 2, bh = fs + padY * 2;
+  const x = s.x + s.w - m - bw, y = s.y + s.h - m - bh;
+  ctx.fillStyle = "rgba(0,0,0,.8)"; rr(ctx, x, y, bw, bh, fs * 0.3); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.fillText(text, x + padX, y + bh / 2 + fs * 0.04);
+  ctx.restore();
+}
+
+// assign: (slotIndex) => variantIndex|null
+function compose(ctx, assign, { outlines = false } = {}) {
+  const f = S.feed; ctx.drawImage(f.img, 0, 0);
+  const rad = +$("nRad").value / 100, dur = $("tDur").value.trim(), card = $("cTitle").checked;
+  S.slots.forEach((s, i) => {
+    const v = assign(i); if (v == null || !S.variants[v]) return;
+    ctx.save();
+    ctx.fillStyle = `rgb(${f.bg.join(",")})`; ctx.fillRect(s.x, s.y, s.w, s.h);   // стираем оригинальные скруглённые углы
+    rr(ctx, s.x, s.y, s.w, s.h, s.w * rad); ctx.clip();
+    drawCover(ctx, S.variants[v].img, s.x, s.y, s.w, s.h);
+    ctx.restore();
+    if (dur) drawBadge(ctx, s, dur);
+    if (card) drawCard(ctx, s);
+  });
+  if (outlines) S.slots.forEach((s, i) => {
+    ctx.save(); const lw = Math.max(2, f.W / 700);
+    ctx.lineWidth = lw; ctx.strokeStyle = i === S.active ? "#ffb23f" : "rgba(80,200,255,.75)";
+    ctx.setLineDash(i === S.active ? [] : [lw * 4, lw * 3]); ctx.strokeRect(s.x - lw, s.y - lw, s.w + lw * 2, s.h + lw * 2);
+    ctx.font = `700 ${Math.max(12, s.w * 0.05)}px system-ui`; ctx.fillStyle = ctx.strokeStyle; ctx.textBaseline = "bottom";
+    const v = s.v != null && S.variants[s.v] ? S.variants[s.v].name : "оригинал";
+    ctx.fillText(`${i + 1} · ${v}`, s.x, s.y - lw * 2);
+    ctx.restore();
+  });
+}
+
+const cv = $("cv"), ctx = cv.getContext("2d");
+let drag = null;
+function render() {
+  if (!S.feed) return;
+  cv.width = S.feed.W; cv.height = S.feed.H;
+  compose(ctx, i => S.slots[i].v, { outlines: $("cOutline").checked });
+  if (drag && drag.moved) {
+    const r = dragRect(); ctx.save(); ctx.strokeStyle = "#ffb23f"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.strokeRect(r.x, r.y, r.w, r.h); ctx.restore();
+  }
+}
+function applyZoom() {
+  if (!S.feed) return;
+  const z = $("sZoom").value, avail = $("main").clientWidth - 32;
+  cv.style.width = (z === "fit" ? Math.min(avail, S.feed.W) : S.feed.W * +z) + "px";
+}
+
+/* ---------- список вариантов ---------- */
+function selVariant() { const s = S.slots[S.active]; return s ? s.v : null; }
+function drawVariantList() {
+  const box = $("variants");
+  if (!S.variants.length) { box.innerHTML = '<div class="hint" style="grid-column:1/3;text-align:center;padding:14px 0">перетащите сюда файлы или папку</div>'; return; }
+  box.innerHTML = "";
+  const cur = selVariant();
+  S.variants.forEach((v, i) => {
+    const d = document.createElement("div"); d.className = "var" + (i === cur ? " sel" : "");
+    d.innerHTML = `<img><div class="n" title="${v.name}">${v.name}</div>` + (i < 9 ? `<span class="k">${i + 1}</span>` : "");
+    d.querySelector("img").src = v.img.src;
+    d.onclick = () => setVariant(i);
+    box.appendChild(d);
+  });
+}
+function setVariant(i) {
+  if (!S.slots.length) { toast("Сначала кликните по обложке в ленте"); return; }
+  if (S.active < 0) S.active = 0;
+  S.slots[S.active].v = i; render(); drawVariantList();
+}
+function stepVariant(d) {
+  const s = S.slots[S.active]; if (!s || !S.variants.length) return;
+  const n = S.variants.length; s.v = s.v == null ? (d > 0 ? 0 : n - 1) : (s.v + d + n) % n; render(); drawVariantList();
+}
+
+/* ---------- сравнение ---------- */
+function openCompare() {
+  if (!S.feed || !S.slots.length || !S.variants.length) { toast("Нужны лента, хотя бы один слот и варианты"); return; }
+  const a = Math.max(0, S.active), s = S.slots[a], grid = $("grid"), crop = $("cCrop").checked;
+  grid.innerHTML = ""; grid.style.gridTemplateColumns = `repeat(${$("sCols").value}, 1fr)`;
+  // окрестность: слот ± 1.6 ширины по горизонтали и ± 1.1 по вертикали — соседи в ленте остаются видны
+  const f = S.feed, cx = crop ? Math.max(0, s.x - s.w * 1.6) : 0, cy = crop ? Math.max(0, s.y - s.w * 0.9) : 0;
+  const cw = crop ? Math.min(f.W, s.x + s.w * 2.6) - cx : f.W, ch = crop ? Math.min(f.H, s.y + s.h + s.w * 1.0) - cy : f.H;
+  const full = new OffscreenCanvas(f.W, f.H), fx = full.getContext("2d");
+  S.variants.forEach((v, i) => {
+    compose(fx, j => j === a ? i : S.slots[j].v);
+    const c = document.createElement("canvas"); c.width = cw; c.height = ch;
+    c.getContext("2d").drawImage(full, cx, cy, cw, ch, 0, 0, cw, ch);
+    c.onclick = () => { closeOv(); setVariant(i); };
+    const fig = document.createElement("figure"), cap = document.createElement("figcaption");
+    cap.textContent = `${i + 1} · ${v.name}`; fig.append(c, cap); grid.appendChild(fig);
+  });
+  $("cmp").classList.add("show");
+}
+function closeOv() { $("cmp").classList.remove("show"); $("flash").classList.remove("show"); flash.on = false; clearTimeout(flash.t); }
+
+function shuffle() {
+  if (!S.slots.length || !S.variants.length) return;
+  const idx = S.variants.map((_, i) => i).sort(() => Math.random() - 0.5);
+  S.slots.forEach(s => (s.v = null));
+  const order = S.slots.map((_, i) => i).sort(() => Math.random() - 0.5);
+  order.slice(0, Math.min(order.length, idx.length)).forEach((si, k) => (S.slots[si].v = idx[k]));
+  render(); drawVariantList();
+}
+
+/* ---------- флеш-тест ---------- */
+const flash = { on: false, phase: 0, t: 0, slot: -1, v: -1 };
+function startFlash() {
+  if (!S.feed || !S.slots.length || !S.variants.length) { toast("Нужны лента, слоты и варианты"); return; }
+  $("flash").classList.add("show"); flash.on = true; flashRound();
+}
+function flashRound() {
+  flash.slot = Math.floor(Math.random() * S.slots.length); flash.v = Math.floor(Math.random() * S.variants.length);
+  const c = $("fcv"); c.width = S.feed.W; c.height = S.feed.H;
+  compose(c.getContext("2d"), j => j === flash.slot ? flash.v : null);
+  c.style.visibility = "visible"; $("flashMsg").textContent = ""; flash.phase = 1;
+  flash.t = setTimeout(() => {
+    c.style.visibility = "hidden"; flash.phase = 2;
+    $("flashMsg").innerHTML = "Что запомнилось? Где была ваша обложка, что на ней написано?<br><span class='hint'>Пробел — показать ответ · Esc — выход</span>";
+  }, +$("nFlash").value);
+}
+function flashKey() {
+  if (flash.phase === 2) {
+    const c = $("fcv"), x = c.getContext("2d"), s = S.slots[flash.slot];
+    c.style.visibility = "visible";
+    x.save(); x.lineWidth = Math.max(3, S.feed.W / 400); x.strokeStyle = "#ffb23f"; x.strokeRect(s.x - 4, s.y - 4, s.w + 8, s.h + 8); x.restore();
+    $("flashMsg").innerHTML = `Вариант <b style="color:#ffb23f">${S.variants[flash.v].name}</b>, слот ${flash.slot + 1}<br><span class='hint'>Пробел — следующий раунд</span>`;
+    flash.phase = 3;
+  } else if (flash.phase === 3) flashRound();
+}
+
+/* ---------- экспорт ---------- */
+function download(canvas, name) {
+  canvas.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, "image/png");
+}
+function exportOne() {
+  if (!S.feed) return;
+  const c = document.createElement("canvas"); c.width = S.feed.W; c.height = S.feed.H;
+  compose(c.getContext("2d"), i => S.slots[i].v);
+  const v = S.slots[S.active]?.v; download(c, `feed_${v != null ? S.variants[v].name.replace(/\W+/g, "_") : "orig"}.png`);
+}
+async function exportAll() {
+  if (!S.feed || S.active < 0) return;
+  for (let i = 0; i < S.variants.length; i++) {
+    const c = document.createElement("canvas"); c.width = S.feed.W; c.height = S.feed.H;
+    compose(c.getContext("2d"), j => j === S.active ? i : S.slots[j].v);
+    download(c, `feed_${String(i + 1).padStart(2, "0")}_${S.variants[i].name.replace(/\W+/g, "_")}.png`);
+    await new Promise(r => setTimeout(r, 250));
+  }
+}
+
+/* ---------- мышь ---------- */
+function toImg(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: Math.round((e.clientX - r.left) * cv.width / r.width), y: Math.round((e.clientY - r.top) * cv.height / r.height) };
+}
+function dragRect(d = drag) { const a = d.a, b = d.b; return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }; }
+cv.addEventListener("mousedown", e => { if (e.button !== 0 || !S.feed) return; drag = { a: toImg(e), b: toImg(e), shift: e.shiftKey, moved: false }; });
+window.addEventListener("mousemove", e => {
+  if (!drag) return; drag.b = toImg(e);
+  if (Math.abs(drag.b.x - drag.a.x) + Math.abs(drag.b.y - drag.a.y) > 6) drag.moved = true;
+  if (drag.shift && drag.moved) render();
+});
+window.addEventListener("mouseup", e => {
+  if (!drag) return; const d = drag; drag = null;
+  if (d.shift && d.moved) { const r = dragRect(d); if (r.w > 20 && r.h > 12) pushSlot(r); render(); return; }
+  if (d.moved) return;
+  const hit = S.slots.findIndex(s => inside(s, d.a.x, d.a.y));
+  if (hit >= 0) { S.active = hit; render(); drawVariantList(); return; }
+  addSlotAt(d.a.x, d.a.y);
+});
+cv.addEventListener("contextmenu", e => {
+  e.preventDefault(); const p = toImg(e), hit = S.slots.findIndex(s => inside(s, p.x, p.y));
+  if (hit >= 0) { S.slots.splice(hit, 1); S.active = Math.min(S.active, S.slots.length - 1); render(); drawVariantList(); }
+});
+
+/* ---------- клавиши, вставка, перетаскивание ---------- */
+window.addEventListener("keydown", e => {
+  if (e.target.matches("input[type=text], input[type=number]")) return;
+  if (flash.on) { if (e.key === "Escape") closeOv(); else if (e.key === " ") { e.preventDefault(); flashKey(); } return; }
+  if (e.key === "Escape") return closeOv();
+  if ($("cmp").classList.contains("show")) return;
+  if (e.key === "ArrowRight") { e.preventDefault(); stepVariant(1); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); stepVariant(-1); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") { if (S.slots.length) { e.preventDefault(); S.active = (S.active + (e.key === "ArrowDown" ? 1 : -1) + S.slots.length) % S.slots.length; render(); drawVariantList(); } }
+  else if (/^[1-9]$/.test(e.key) && S.variants[+e.key - 1]) setVariant(+e.key - 1);
+  else if (e.key === "0" && S.slots[S.active]) { S.slots[S.active].v = null; render(); drawVariantList(); }
+  else if (e.key === "Delete" || e.key === "Backspace") { if (S.active >= 0) { S.slots.splice(S.active, 1); S.active = Math.min(S.active, S.slots.length - 1); render(); drawVariantList(); } }
+  else if (e.key === "c" || e.key === "с") openCompare();
+  else if (e.key === "f" || e.key === "а") startFlash();
+  else if (e.key === "s" || e.key === "ы") shuffle();
+  else if (e.key === "e" || e.key === "у") exportOne();
+});
+window.addEventListener("paste", e => {
+  const f = [...e.clipboardData.files].find(f => f.type.startsWith("image/")); if (f) setFeed(f);
+});
+for (const ev of ["dragover", "drop"]) window.addEventListener(ev, e => e.preventDefault());
+$("main").addEventListener("drop", async e => { const fs = (await dropFiles(e)).filter(f => IMG_RE.test(f.name || f._path || "") || f.type.startsWith("image/")); if (fs[0]) setFeed(fs[0]); });
+const vb = $("variants");
+vb.addEventListener("dragover", () => vb.classList.add("drag"));
+vb.addEventListener("dragleave", () => vb.classList.remove("drag"));
+vb.addEventListener("drop", async e => { e.stopPropagation(); vb.classList.remove("drag"); addVariantFiles(await dropFiles(e)); });
+
+/* ---------- кнопки и настройки ---------- */
+$("bFeed").onclick = () => $("iFeed").click();
+$("iFeed").onchange = e => e.target.files[0] && setFeed(e.target.files[0]);
+$("bDir").onclick = () => $("iDir").click();
+$("bFiles").onclick = () => $("iFiles").click();
+$("iDir").onchange = e => addVariantFiles([...e.target.files]);
+$("iFiles").onchange = e => addVariantFiles([...e.target.files]);
+$("bClearV").onclick = () => { S.variants = []; S.slots.forEach(s => (s.v = null)); drawVariantList(); render(); };
+$("bAuto").onclick = autoDetect;
+$("bClearS").onclick = () => { S.slots = []; S.active = -1; render(); drawVariantList(); };
+$("bCompare").onclick = openCompare; $("bCmpClose").onclick = closeOv;
+$("sCols").onchange = openCompare; $("cCrop").onchange = openCompare;
+$("bShuffle").onclick = shuffle; $("bFlash").onclick = startFlash;
+$("bExport").onclick = exportOne; $("bExportAll").onclick = exportAll;
+$("bAva").onclick = () => $("iAva").click();
+$("iAva").onchange = async e => { const f = e.target.files[0]; if (!f) return; S.ava = await fileToImg(f); $("avaName").textContent = f.name; render(); };
+$("sZoom").onchange = applyZoom; window.addEventListener("resize", applyZoom);
+
+const KEEP = ["tTitle", "tChannel", "tMeta", "tDur", "nRad", "sLayout", "sZoom", "cTitle", "cOutline", "nFlash"];
+for (const id of KEEP) {
+  const el = $(id), k = "feedprev." + id, v = localStorage.getItem(k);
+  if (v != null) el.type === "checkbox" ? (el.checked = v === "1") : (el.value = v);
+  el.addEventListener("input", () => { localStorage.setItem(k, el.type === "checkbox" ? (el.checked ? "1" : "0") : el.value); render(); });
+  el.addEventListener("change", () => { localStorage.setItem(k, el.type === "checkbox" ? (el.checked ? "1" : "0") : el.value); render(); });
+}
+
+function toast(t) { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => (el.style.display = "none"), 3500); }
+
+// для автотеста: window.__feedprev
+window.__feedprev = { S, setFeed, addVariantFiles, autoDetect, addSlotAt, setVariant, openCompare, render };
+</script>
+</body>
+</html>

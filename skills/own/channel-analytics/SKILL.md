@@ -10,6 +10,7 @@ description: Регулярная выгрузка аналитики канал
 ## Шаги
 
 1. **Выгрузка.** Запусти `python3 tools/analytics/fetch.py` (≈ 2 мин, в фоне). Если скрипт пишет «ошибка входа», запусти `python3 tools/analytics/fetch.py --login` и отдай пользователю ссылку: токен живёт 7 дней, пока OAuth-клиент в статусе Testing.
+1a. **Удержание.** `python3 tools/analytics/retention.py fetch`, затем `retention.py patterns`. Для свежего длинного видео — `retention.py show episodes/<id>`: провалы с главами, шотами и текстом. В отчёт — 2–3 главных провала и что в этот момент было в кадре и в тексте.
 2. **Факты.** Запусти `python3 tools/analytics/facts.py`. Он перепишет `snapshots/<дата>.facts.md` и `comments_hot.md`. Затем закоммить данные в их собственный git: `git -C kstudio_data/analytics add -A && git -C kstudio_data/analytics commit -m <дата>`.
 3. **Отчёт.** Прочитай facts.md, comments_hot.md и **предыдущий** отчёт `docs/generated/strategy/*_channel-analytics.md`. Напиши новый отчёт `docs/generated/strategy/<дата>_channel-analytics.md` со структурой:
    - шапка `source / generated_by / reviewed_by / status` (правила `docs/HUMAN-VS-GENERATED.md` в стиле репозитория);

@@ -1,0 +1,6 @@
+[Unit]
+Description=Перенос стоковых видео с телефона в VideoStock
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -u %h/git/kinescope_studio/tools/stock/phone_to_stock.py

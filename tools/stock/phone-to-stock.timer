@@ -1,0 +1,9 @@
+[Unit]
+Description=Перенос стоковых видео с телефона каждые 5 минут
+
+[Timer]
+OnStartupSec=2min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target

@@ -11,7 +11,7 @@
 
 Рядом пишется <имя>.lint.json: перекрытия подписей, подписи шире корпуса и т. п.
 """
-import argparse, io, json, re, subprocess, sys, time
+import argparse, base64, hashlib, io, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 import yaml
@@ -29,6 +29,29 @@ def ensure_bundle():
         if not (ROOT / "node_modules").exists():
             subprocess.run(["npm", "install", "--silent"], cwd=ROOT, check=True)
         subprocess.run(["node", "build.mjs"], cwd=ROOT, check=True)
+
+
+def sculta_bin():
+    """Путь к sculta: $SCULTA, PATH или локальная сборка ~/git/sculta."""
+    for c in (os.environ.get("SCULTA"), shutil.which("sculta"), str(Path.home() / "git/sculta/target/release/sculta")):
+        if c and Path(c).exists(): return c
+    sys.exit("sculta не найден: задайте $SCULTA или соберите ~/git/sculta (cargo build --release)")
+
+
+def build_model(src, spec_dir):
+    """Sculta-Pipe → GLB (все части сцены), кэш по хэшу исходника. Возвращает (base64, лог eval)."""
+    p = next((q for q in (spec_dir / src, ROOT / "models" / src) if q.exists()), None)
+    if not p: sys.exit(f"model: не найден {src}")
+    code = p.read_bytes()
+    cache = ROOT / ".cache"; cache.mkdir(exist_ok=True)
+    glb = cache / f"{p.stem}.{hashlib.sha1(code).hexdigest()[:12]}.glb"
+    log = ""
+    if not glb.exists():
+        t0 = time.time()
+        r = subprocess.run([sculta_bin(), "eval", "--strict", "--scene", "--out", str(glb)], input=code, capture_output=True)
+        if r.returncode: sys.exit(f"sculta: {p.name}\n{r.stdout.decode()}{r.stderr.decode()}")
+        log = f"  sculta: {p.name} → {glb.name} за {time.time() - t0:.2f} с"
+    return base64.b64encode(glb.read_bytes()).decode(), log
 
 
 def collect(inputs):
@@ -74,6 +97,9 @@ def main():
                 import ngspice
                 t0 = time.time(); spec["__sim"] = ngspice.run(spec["spice"])
                 print(f"  ngspice: {len(spec['spice']['cases'])} вар. за {time.time() - t0:.1f} с · " + "; ".join(f"{k}: выброс {c['meta']['overshoot_pct']}%, уст. {c['meta']['settle_ns']} нс" for k, c in spec["__sim"]["cases"].items()))
+            if "model" in spec:
+                spec["__glb"], log = build_model(spec["model"]["src"], sp.parent)
+                if log: print(log)
             out = Path(a.out) if a.out else sp.parent / "_render"
             out.mkdir(parents=True, exist_ok=True)
             W, H = spec.get("size", [1920, 1080])

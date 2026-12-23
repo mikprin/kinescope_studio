@@ -9,6 +9,7 @@ import { flyby } from "./recipes/flyby.js";
 import { buildShmoo, buildEcc, buildArray } from "./memory.js";
 import { buildExperts } from "./experts.js";
 import { buildAnalog } from "./analog.js";
+import { buildModel } from "./model.js";
 import { makeScope } from "./spice.js";
 import { buildLanes, buildEye } from "./timing.js";
 import { buildLine, buildCompare } from "./spice.js";
@@ -305,6 +306,13 @@ const KS = {
       this._labels = { lint: () => textLint(stage, this.W, this.H), perf: () => 0 };
       this._model = null; this._stats = r.stats;
       return { duration: this.duration, parts: 0, traces: 0, stats: r.stats };
+    }
+    if (spec.model) {
+      const r = await buildModel(stage, spec, T, this.W, this.H);
+      this._skin = r;
+      this._labels = { lint: () => textLint(stage, this.W, this.H), perf: () => 0 };
+      this._model = null; this._stats = r.stats;
+      return { duration: this.duration, parts: r.nodes.length, traces: 0, stats: r.stats };
     }
     if (spec.timing || spec.eye || (spec.spice && !spec.recipe && !spec.graph)) {
       if (spec.spice && !spec.__sim) throw new Error("spice: нет данных симуляции — запускайте через render.py");
